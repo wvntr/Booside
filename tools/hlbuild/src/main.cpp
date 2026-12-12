@@ -4,7 +4,9 @@
 #include "eh.h"
 #include "game.h"
 #include "nso.h"
+#include "nvn_procs.h"
 #include "pchtxt.h"
+#include "tables.h"
 #include "util.h"
 #ifdef _WIN32
 #include <fcntl.h>
@@ -101,6 +103,19 @@ static int run(std::vector<std::string> args) {
             auto [s, br] = lifter::lift_word((uint32_t)f[0], (int64_t)f[1], (int64_t)f[2], (int64_t)f[3]);
             std::cout << (br ? "BR " : "") << s << "\n";
         }
+        return 0;
+    }
+    if (cmd == "tables" && args.size() == 2) {
+        tables::run(utf8_path(args[1]), [](const std::string& l) { std::puts(l.c_str()); });
+        return 0;
+    }
+    if (cmd == "nvn-procs") {
+        // nvn-procs [<sdk.elf>] [name...]: the sdk's NVN entry points, by default all of targets/exefs/sdk.elf's
+        std::vector<std::string> names;
+        for (size_t i = 1; i < args.size(); i++) if (args[i].rfind("--", 0) != 0 && args[i - 1] != "--repo") names.push_back(args[i]);
+        fs::path path = layout::targets(repo_root(args)) / "exefs" / "sdk.elf";
+        if (!names.empty() && names[0].size() >= 4 && names[0].compare(names[0].size() - 4, 4, ".elf") == 0) { path = utf8_path(names[0]); names.erase(names.begin()); }
+        for (auto& l : nvn::listing(nvn::procs(read_file(path)), names)) std::puts(l.c_str());
         return 0;
     }
     if (cmd == "lift" && args.size() >= 3) {
