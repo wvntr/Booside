@@ -2,6 +2,8 @@
 #include <algorithm>
 #include "layout.h"
 #include "compile.h"
+#include "devtools.h"
+#include "py.h"
 #include "eh.h"
 #include "game.h"
 #include "link.h"
@@ -117,7 +119,37 @@ static int run(std::vector<std::string> args) {
         for (size_t i = 0; i + 1 < args.size(); i++) if (args[i] == "--jobs") jobs = (size_t)std::strtoul(args[i + 1].c_str(), nullptr, 10);
         Target t = target_from_args(args);
         // shortcut: no child_env yet (setup's environment for the programs it starts, ported with setup)
-        compile::run_step(repo, clang, t, jobs, [](Command&) {}, [](const std::string& l) { std::puts(l.c_str()); });
+        compile::run_step(repo, clang, t, jobs, setup::child_env, [](const std::string& l) { std::puts(l.c_str()); });
+        return 0;
+    }
+    auto rest = [&] { return std::vector<std::string>(args.begin() + 1, args.end()); };
+    auto positional = [&] {
+        std::vector<std::string> v;
+        for (size_t i = 1; i < args.size(); i++) if (args[i].rfind("--", 0) != 0 && args[i - 1] != "--repo") v.push_back(args[i]);
+        return v;
+    };
+    auto print_all = [](const std::vector<std::string>& lines) { for (auto& l : lines) std::puts(l.c_str()); };
+    if (cmd == "check-freestanding") return freestanding::main(rest());
+    if (cmd == "smoke") { smoke::main(rest()); return 0; }
+    if (cmd == "fake-nso") { fake::main(rest()); return 0; }
+    if (cmd == "fps-census") {
+        // fps-census <census at 60> <census above 60> [<fps_sites.txt>] [--all]
+        auto files = positional();
+        if (files.size() < 2) die("usage: see tools/hlbuild/README.md");
+        auto rd = [](const std::string& p) { try { Bytes b = read_file(utf8_path(p)); return std::string(b.begin(), b.end()); } catch (const Error& e) { die(p + ": " + e.what()); } };
+        fs::path sites = files.size() > 2 ? utf8_path(files[2]) : layout::build(repo_root(args)) / "gen_eh" / "fps_sites.txt";
+        bool every = std::find(args.begin(), args.end(), "--all") != args.end();
+        print_all(fpscensus::report(rd(files[0]), rd(files[1]), rd(path_utf8(sites)), every));
+        return 0;
+    }
+    if (cmd == "lprof") {
+        // lprof <lprof.txt> [threads (6)] [functions per list (25)]
+        auto p = positional();
+        auto count = [&](size_t i, size_t d) { if (i >= p.size()) return d; char* e = nullptr; unsigned long long v = std::strtoull(p[i].c_str(), &e, 10); if (p[i].empty() || *e) die("lprof: " + p[i] + " is not a count"); return (size_t)v; };
+        if (p.empty()) die("usage: see tools/hlbuild/README.md");
+        Bytes d;
+        try { d = read_file(utf8_path(p[0])); } catch (const Error& e) { die(p[0] + ": " + e.what()); }
+        print_all(lprof::report(py::lossy_utf8(d), count(1, 6), count(2, 25), lprof::file_syms));
         return 0;
     }
     if (cmd == "setup") return setup::main(std::vector<std::string>(args.begin() + 1, args.end()));
@@ -126,7 +158,7 @@ static int run(std::vector<std::string> args) {
         // the link step on its own (developers): build/game.so, and the runtime when not prebuilt
         fs::path repo = repo_root(args);
         // shortcut: no child_env yet (ported with setup)
-        link::run_step(repo, compile::find_clang(repo), target_from_args(args), [](Command&) {}, [](const std::string& l) { std::puts(l.c_str()); });
+        link::run_step(repo, compile::find_clang(repo), target_from_args(args), setup::child_env, [](const std::string& l) { std::puts(l.c_str()); });
         return 0;
     }
     if (cmd == "runtime") {
