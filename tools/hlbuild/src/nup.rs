@@ -26,7 +26,7 @@ fn u64le(b: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
 }
 
-/// a path the setup takes as a .nup (by its name, as the launcher and RecompLauncher pick it)
+/// a path the setup takes as a .nup (by its name, as the launcher picks it)
 pub fn is_nup(p: &str) -> bool {
     p.to_lowercase().ends_with(".nup")
 }

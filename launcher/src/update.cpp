@@ -205,13 +205,12 @@ void check(const Paths& paths)
 	else
 		fs::remove_all(to_path(paths.bin + "/update"), ec);    // what the last update replaced (fails harmlessly if busy)
 	const long long mine = version_number(HL_VERSION);
-	const char* rl = std::getenv("RECOMPLAUNCHER");
 	const fs::path appimage_dir = is_appimage ? fs::path(paths.appimage).parent_path() : fs::path();
 	const bool can_write = is_appimage
 		? writable(appimage_dir.empty() ? "." : appimage_dir.string())
 		: !paths.fixed;
-	if (mine < 0 || !UPDATE_REPO[0] || (rl && !std::strcmp(rl, "1")) || !can_write)   // a developer's build, a project with no repository,
-		return;                                  // RecompLauncher updates it, or a read-only install / read-only AppImage folder
+	if (mine < 0 || !UPDATE_REPO[0] || !can_write)   // a developer's build, a project with no repository,
+		return;                                  // or a read-only install / read-only AppImage folder
 	const char* const want_asset =
 #if !defined(_WIN32) && !defined(__APPLE__)
 		is_appimage ? APPIMAGE_ASSET : ASSET;

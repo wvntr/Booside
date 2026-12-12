@@ -12,7 +12,6 @@
 #   deps/llvm/                       clang + lld (LLVM_VERSION, trimmed from LLVM's own release), which hlbuild uses:
 #                                    the game's code compiles without system headers (runtime/freestanding)
 #   licenses/                        the licences of the libraries and tools above
-# recomplauncher.json comes with the source, at the top: how RecompLauncher sets the game up and starts it.
 # Nothing derived from the game is in it: the player builds that from their own dump.
 #
 # Linux also gets the same folder as Hotel-Luigi-<tag>-<arch>.AppImage (launcher/linux/AppRun).
@@ -37,7 +36,7 @@ on:
   workflow_dispatch:
   # a pull request that changes what the archive is built from builds it too, as a check
   pull_request:
-    paths: ['launcher/**', 'runtime/**', 'tools/hlbuild/**', 'games/**', 'recomplauncher.json', '.gitattributes', '.github/workflows/release.yml']
+    paths: ['launcher/**', 'runtime/**', 'tools/hlbuild/**', 'games/**', '.gitattributes', '.github/workflows/release.yml']
 
 permissions:
   contents: write
@@ -209,7 +208,6 @@ jobs:
           mkdir -p "dist/$name/build" "dist/$name/deps" "dist/$name/licenses"
           git archive HEAD | tar -x -C "dist/$name"
           (cd "dist/$name" && rm -rf $TRIM)
-          test -f "dist/$name/recomplauncher.json"      # RecompLauncher reads it at the top of the archive
           cp build/hotel-luigi-game "dist/$name/build/"
           cp tools/hlbuild/target/release/hlbuild "dist/$name/build/"
           cp -L "$RUNNER_TEMP/sdl3/lib/libSDL3.so.0" "dist/$name/build/"
@@ -229,7 +227,7 @@ jobs:
           ls -la dist
 
       # the same folder as one file. Mounted it is read-only, so the launcher keeps the build in ~/.local/share/hotel-luigi
-      # (launcher/linux/AppRun); RecompLauncher unpacks it and plays it from the folder, as the .tar.gz
+      # (launcher/linux/AppRun)
       - name: AppImage
         run: |
           arch="${{ matrix.arch }}"
@@ -240,8 +238,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool"
           ARCH="$arch" APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool" --no-appstream --comp zstd \
             --runtime-file "$RUNNER_TEMP/runtime-$arch" "dist/$name" "dist/$app"
-          # it starts from wherever it is unpacked, as RecompLauncher runs it
-          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/$app" --appimage-extract >/dev/null && test -x squashfs-root/AppRun && test -f squashfs-root/recomplauncher.json)
+          # it starts from wherever it is unpacked
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/$app" --appimage-extract >/dev/null && test -x squashfs-root/AppRun)
           ls -la dist
 
       - uses: actions/upload-artifact@v4
@@ -468,7 +466,6 @@ jobs:
           mkdir -p "$p/build" "$p/deps" "$p/licenses"
           git archive HEAD | tar -x -C "$p"
           (cd "$p" && rm -rf $TRIM)
-          test -f "$p/recomplauncher.json"              # RecompLauncher reads it at the top of the archive
           cp hotel-luigi-game.exe "$p/"
           cp build/hotel-luigi-game.exe "$RUNNER_TEMP/sdl3/bin/SDL3.dll" "$RUNNER_TEMP/libusb/bin/libusb-1.0.dll" "$p/build/"
           cp tools/hlbuild/target/x86_64-pc-windows-gnullvm/release/hlbuild.exe "$p/build/"
@@ -574,7 +571,6 @@ jobs:
           mkdir -p "dist/$name/build" "dist/$name/licenses"
           git archive HEAD | tar -x -C "dist/$name"
           (cd "dist/$name" && rm -rf $TRIM)
-          test -f "dist/$name/recomplauncher.json"
           cp build/hotel-luigi-game tools/hlbuild/target/release/hlbuild "dist/$name/build/"
           cp -R "build/Hotel Luigi.app" "dist/$name/build/"
           cp build/launcher/_deps/rmlui-src/LICENSE.txt "dist/$name/licenses/RmlUi.txt"

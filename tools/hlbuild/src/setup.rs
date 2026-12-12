@@ -1176,7 +1176,7 @@ pub fn main(args: &[String]) -> i32 {
         }
         return 0;
     }
-    // RecompLauncher's licence ticks (recomplauncher.json): optional, so a failed download is a warning and the build goes on
+    // the launcher's licence ticks: optional, so a failed download is a warning and the build goes on
     let vendors = &cx.a.accept_licenses;
     if !vendors.is_empty() && crate::runtimes::fetch(&crate::layout::data_root(Path::new(&repo)), vendors, &mut |l| say(l)).is_err() {
         // the launcher's --prepare matches this line's start (launcher/src/build_runner.cpp BuildRunner::line)
@@ -1384,13 +1384,13 @@ mod tests {
         let p = |v: &[&str]| parse(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap().title_keys;
         assert_eq!(p(&["--title-keys=my title.keys"]), Some(abspath("my title.keys")));
         assert_eq!(p(&["--title-keys", "title.keys"]), Some(abspath("title.keys")));
-        assert_eq!(p(&["--title-keys="]), None); // RecompLauncher's input left empty
+        assert_eq!(p(&["--title-keys="]), None); // an input left empty
         assert_eq!(p(&[]), None);
     }
 
     #[test]
     fn parse_empty_update_and_keys() {
-        // RecompLauncher passes optional inputs left empty as --update= (not the cwd: a mounted AppImage's changes each start)
+        // the launcher passes optional inputs left empty as --update= (not the cwd: a mounted AppImage's changes each start)
         let a = parse(&["--update=".to_string(), "--keys=".to_string()]).unwrap();
         assert_eq!((a.update, a.keys), (None, None));
         let a = parse(&["--update=u.nsp".to_string(), "--keys=prod.keys".to_string()]).unwrap();

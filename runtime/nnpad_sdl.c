@@ -505,7 +505,7 @@ static int has_section(const char *text, const char *name) {
     }
     return 0;
 }
-static void cfg_ensure_keyboard_section(const char *path) {      /* a partial file written by the launcher / RecompLauncher before first run lacks [keyboard] */
+static void cfg_ensure_keyboard_section(const char *path) {      /* a partial file written by the launcher before first run lacks [keyboard] */
     size_t len = 0;
     char *text = read_file(path, &len);
     if (!text) return;
@@ -1707,10 +1707,7 @@ int nnpad_button_prompts(void) {
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
     case SDL_GAMEPAD_TYPE_GAMECUBE: return 1;
     default:
-        if (!best) {      /* no pad seen yet (one can connect late): RecompLauncher's word for the one plugged in, else the keyboard if it is on */
-            const char *rl = getenv("RECOMPLAUNCHER_PAD");
-            if (rl && !_stricmp(rl, "playstation")) return 2;
-            if (rl && !_stricmp(rl, "xbox")) return 3;
+        if (!best) {      /* no pad seen yet (one can connect late): the keyboard if it is on */
             return nnpad_keyboard_player() < 0 ? 1 : 4;
         }
         if (south == SDL_GAMEPAD_BUTTON_LABEL_CROSS) return 2;

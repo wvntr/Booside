@@ -125,7 +125,7 @@ Paths Paths::find(const char* argv0)
 	p.ui = p.repo + "/launcher/ui";
 #if !defined(_WIN32) && !defined(__APPLE__)
 	// APPIMAGE and APPDIR are set by the AppImage runtime; matching APPDIR to p.repo ensures it is this AppImage,
-	// not a parent launcher's (e.g. Heroic or RecompLauncher running an unpacked folder)
+	// not a parent launcher's (e.g. Heroic running an unpacked folder)
 	const char* ai = std::getenv("APPIMAGE");
 	const char* ad = std::getenv("APPDIR");
 	std::error_code aec;
