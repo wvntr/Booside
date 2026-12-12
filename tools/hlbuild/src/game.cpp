@@ -39,6 +39,8 @@ const std::vector<HostOverride> HOST_OVERRIDES = {
     {0x7100442a40, "taa_jitter"},
     // RenderCamera::Update (f_710067b130): publish the main 3D scene camera's matrices to game_cam_ring for upscaling and frame generation
     {0x710067b130, "cam_update"},
+    // set transform (f_7100952c00): the mouse aim turns Luigi's matrix after the game's own heading logic has run
+    {0x7100952c00, "set_transform"},
     // the HUD's two "which state now" functions (reached through pointers only): graphics.ini hud = off sends story play
     // to the state the game itself uses before the save's mbHUDUnlocked is set (#118)
     {0x71000cf8f0, "hud_state_a"},

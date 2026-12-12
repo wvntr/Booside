@@ -16,7 +16,7 @@ inline const std::vector<std::string> RUNTIME_SOURCES = {"lm3_imports.c", "promp
 
 // data the game library exports to the runtime besides the tables every game has (../runtime/game_shim_eh.c)
 inline const std::vector<std::string> EXPORTS = {"game_fsr_w", "game_fsr_h",  "game_fsr_phases", "game_mv_pairs", "game_rs_sx",
-                                                 "game_rs_sy", "game_cam_ring", "game_cam_seq",  "game_hide_hud", "game_hud_obj"};
+                                                 "game_rs_sy", "game_cam_ring", "game_cam_seq",  "game_hide_hud", "game_hud_obj", "game_aim"};
 
 // ---- the one version this port handles
 inline constexpr const char* VERSION =

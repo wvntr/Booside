@@ -298,17 +298,19 @@ void lm3_debug_boot(void) {
 /* at player 1's pad read (its buttons), once a frame or more, on the game's main thread; 1 = the game gets an idle pad */
 /* Mouse aim: while ZL or ZR is held (the Poltergust), Luigi's heading is the direction from him to the floor point under
  * the cursor, so it follows the screen whichever way he faces. The heading is the game's own: a u16 turn (0x10000 = 360
- * degrees from +X, Z up) at +0x98 / +0x9a of the controller at cogLuigi +0x88; its matrix and the suction follow it.
+ * degrees from +X, Z up) at +0x98 / +0x9a of the controller at cogLuigi +0x88. It is applied in game_shim_eh.c.
  * shortcut: the floor plane is AIM_HEIGHT above his feet and pitch stays on the game's controls; a ray against the
  * scene would be needed to aim at things above or below */
 #define AIM_HEIGHT 1.0f
 typedef struct { float m[64]; } GameCam;                                   /* game_shim_eh.c h_cam_update */
 __declspec(dllimport) extern GameCam game_cam_ring[16];
 __declspec(dllimport) extern volatile uint64_t game_cam_seq;
+__declspec(dllimport) extern struct { uint64_t matrix, heading; float x, y; uint16_t turn; } game_aim;
 int display_cursor_ndc(float *x, float *y);                                /* display.c */
 int nnhid_pad_in_use(void);                                                /* nnhid.c */
 void lm3_mouse_aim(Ctx *c, uint64_t buttons) {
     float nx, ny;
+    game_aim.matrix = 0;
     if (!(buttons & (3u << 8)) || nnhid_pad_in_use() || !game_cam_seq || !display_cursor_ndc(&nx, &ny)) return;      /* ZL, ZR */
     uint64_t handle = r64(G(0x1bd2cd8));
     if (!handle || top_state() != r64(G(0x1c69280))) return;               /* GameplayState */
@@ -323,8 +325,11 @@ void lm3_mouse_aim(Ctx *c, uint64_t buttons) {
     float x = (ca * b[1] - a[1] * cb) / det, y = (a[0] * cb - ca * b[0]) / det;
     if (vp[12] * x + vp[13] * y + vp[14] * z + vp[15] <= 0.0f) return;      /* above the horizon: behind the camera */
     uint16_t turn = (uint16_t)(int32_t)(atan2f(y - pos[1], x - pos[0]) * (65536.0f / 6.2831853f));
-    *(uint16_t *)(uintptr_t)(ctl + 0x98) = turn;
-    *(uint16_t *)(uintptr_t)(ctl + 0x9a) = turn;
+    float dx = x - pos[0], dy = y - pos[1], len = sqrtf(dx * dx + dy * dy);
+    if (len < 1e-3f) return;
+    game_aim.x = dx / len; game_aim.y = dy / len;
+    game_aim.heading = ctl + 0x98; game_aim.turn = turn;
+    game_aim.matrix = m;                                   /* (last: the hook reads the rest once this is set) */
 }
 
 int lm3_debug_tick(Ctx *c, uint64_t pad) {

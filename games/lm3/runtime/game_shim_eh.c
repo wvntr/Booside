@@ -108,6 +108,29 @@ void h_taa_jitter(Ctx *c) {
     if (sy > 0.0f && sy != 1.0f) c->v[1].f[0] /= sy;
 }
 
+/* The mouse aim (debug_menu.c lm3_mouse_aim sets it at each pad read; matrix = 0: not aiming). The game rewrites Luigi's
+ * heading every frame after the pad read (standing still it turns him back), so the aim goes in here, as his transform is
+ * set: the matrix is turned about Z to face (x, y), and the controller's heading is left at the same turn. */
+__declspec(dllexport) struct { uint64_t matrix, heading; float x, y; uint16_t turn; } game_aim;
+void f_7100952c00(Ctx *c);
+void h_set_transform(Ctx *c) {
+    if (game_aim.matrix && c->x[0] + 8u == game_aim.matrix) {
+        float *m = (float *)(uintptr_t)c->x[1];                 /* rows: X axis, Y axis, Z axis, position */
+        float len = __builtin_sqrtf(m[0] * m[0] + m[1] * m[1]);
+        if (len > 1e-3f) {
+            float co = (m[0] * game_aim.x + m[1] * game_aim.y) / len, si = (m[0] * game_aim.y - m[1] * game_aim.x) / len;
+            for (int r = 0; r < 3; r++) {
+                float x = m[r * 4], y = m[r * 4 + 1];
+                m[r * 4] = x * co - y * si;
+                m[r * 4 + 1] = x * si + y * co;
+            }
+            *(uint16_t *)(uintptr_t)game_aim.heading = game_aim.turn;
+            *(uint16_t *)(uintptr_t)(game_aim.heading + 2u) = game_aim.turn;
+        }
+    }
+    f_7100952c00(c);
+}
+
 /* RenderCamera::Update (f_710067b130): advances the TAA jitter phase once per main-scene update (byte at +648 != 0)
  * and snapshots the updated View (+8), JitteredProj (+72), JitteredVP (+136) and InvView (+200) matrices into
  * game_cam_ring in column-vector row-major order for FSR / DLSS / FSR 4 / Frame Generation. */
