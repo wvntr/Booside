@@ -926,7 +926,7 @@ int main(const std::vector<std::string>& argv) {
         Strs redo;
         for (auto& st : REDO_ON_UPDATE) if (cx.done().contains(st)) redo.push_back(st);
         for (auto& st : redo) cx.done().erase(st);
-        say(format("Hotel Luigi itself changed since the last build (an update): {} run again; compile redoes only the files that changed", join(redo, ", ")));
+        say(format("Booside itself changed since the last build (an update): {} run again; compile redoes only the files that changed", join(redo, ", ")));
     }
     if (cx.a.from) {
         auto it = std::find(STEPS.begin(), STEPS.end(), *cx.a.from);

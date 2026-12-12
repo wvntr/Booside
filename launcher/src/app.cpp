@@ -103,7 +103,7 @@ const std::vector<SettingDef>& setting_defs()
 		{"hdr_paper_white", "HDR white", "The game's white with HDR on; Auto is the desktop's",
 			{{"auto", "Auto"}, {"100", "100 nits"}, {"150", "150 nits"}, {"200", "200 nits"}, {"250", "250 nits"}, {"300", "300 nits"}, {"400", "400 nits"}}, 1},
 		{"hdr_peak", "HDR peak", "Your monitor's peak brightness, for the scene's lights",
-			{{"auto", "Auto"}, {"400", "400 nits"}, {"600", "600 nits"}, {"800", "800 nits"}, {"1000", "1000 nits"}, {"1500", "1500 nits"}, {"2000", "2₀₀₀ nits"}, {"4₀₀₀", "4,₀₀₀ nits"}}, 1},
+			{{"auto", "Auto"}, {"400", "400 nits"}, {"600", "600 nits"}, {"800", "800 nits"}, {"1000", "1000 nits"}, {"1500", "1500 nits"}, {"2000", "2000 nits"}, {"4000", "4000 nits"}}, 1},
 		{"hdr_gamma", "HDR Gamma", "Changes the HDR Gamma mode. Gamma 2.2 has deep blacks, sRGB has lighter darks.", {{"2.2", "Gamma 2.2"}, {"srgb", "sRGB"}}, 1},
 		{"aspect_ratio", "Aspect Ratio", "Changes the game's Aspect Ratio. If unsure, choose 'Auto'.",
 			{{"16:9", "16:9"}, {"auto", "Auto"}}, 1},
@@ -479,11 +479,6 @@ bool App::create_window()
 		return false;
 	}
 	SDL_SetWindowMinimumSize(window, 640, 400);
-	if (SDL_Surface* icon = SDL_LoadBMP((paths.ui + "/img/icon.bmp").c_str()))   // the title bar and the task bar (Windows takes the .exe's)
-	{
-		SDL_SetWindowIcon(window, icon);
-		SDL_DestroySurface(icon);
-	}
 	gpu = SDL_CreateGPUDevice(shaders, false, nullptr);
 	if (!gpu)
 	{
@@ -712,7 +707,7 @@ void App::bind_model()
 		std::string top = paths.repo + "/" LAUNCHER_NAME HL_EXE, said;
 		const char* desktop = SDL_GetUserFolder(SDL_FOLDER_DESKTOP);
 		create_shortcut(desktop ? desktop : "", !paths.appimage.empty() ? paths.appimage : is_program(top) ? top : paths.self,
-			paths.ui + "/img/icon.png", &said);
+			"", &said);
 		shortcut_note = said;
 		model.DirtyVariable("shortcut_note");
 	});

@@ -255,7 +255,7 @@ static int fgd_run(Tex *t, VTex *vt, VTex *out, int reset) {
     if (GD.ok < 0) return 0;
     if (!GD.ok) {
         wchar_t p[MAX_PATH + 24];
-        if (DL.ok < 0 || (DL.ok == 0 && !dlss_setup())) { fgd_off("NGX is not running here (it needs an NVIDIA RTX GPU and nvngx_dlss.dll beside hotel-luigi-game.exe: see the nvn_vk_dlss lines)", 0); return 0; }
+        if (DL.ok < 0 || (DL.ok == 0 && !dlss_setup())) { fgd_off("NGX is not running here (it needs an NVIDIA RTX GPU and nvngx_dlss.dll beside booside.exe: see the nvn_vk_dlss lines)", 0); return 0; }
         _snwprintf(p, MAX_PATH + 24, L"%ls\\nvngx_dlssg.dll", DL.dir); p[MAX_PATH + 23] = 0;
         if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) { fgd_off("no nvngx_dlssg.dll beside nvngx_dlss.dll (copy it from a game that has DLSS frame generation)", 0); return 0; }
         NgxParam *cap = NULL; int have = -1;

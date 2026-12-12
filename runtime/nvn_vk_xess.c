@@ -9,7 +9,7 @@
  * Intel Arc runs XeSS's XMX model; other GPUs its DP4a model (slower, softer).
  * XeSS frame generation and XeLL are DirectX 12 only: they cannot run in this Vulkan renderer.
  *
- * The player puts libxess.dll beside hotel-luigi-game.exe (the folder above this program's) or beside this program.
+ * The player puts libxess.dll beside booside.exe (the folder above this program's) or beside this program.
  * Windows only. */
 #ifdef _WIN32
 #include <stdbool.h>
@@ -83,7 +83,7 @@ static int xess_find(void) {                       /* the player's libxess.dll: 
 static const char *xess_load(void) {               /* libxess.dll and its functions; NULL when loaded, else why not */
     wchar_t p[MAX_PATH + 16];
     if (XS.lib) return XS.exec ? NULL : "libxess.dll lacks a function of XeSS's Vulkan interface";
-    if (!xess_find()) return "no libxess.dll beside hotel-luigi-game.exe (Get XeSS in the launcher's Upscaling settings, or copy bin/libxess.dll of Intel's XeSS SDK, or one from a game that has XeSS, there; then start again)";
+    if (!xess_find()) return "no libxess.dll beside booside.exe (Get XeSS in the launcher's Upscaling settings, or copy bin/libxess.dll of Intel's XeSS SDK, or one from a game that has XeSS, there; then start again)";
     _snwprintf(p, MAX_PATH + 16, L"%ls\\libxess.dll", XS.dir); p[MAX_PATH + 15] = 0;
     XS.lib = LoadLibraryExW(p, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!XS.lib) { printf("nvn_vk_xess: LoadLibrary of libxess.dll: error %lu\n", (unsigned long)GetLastError()); return "libxess.dll did not load"; }

@@ -3,8 +3,8 @@
 # build/hotel-luigi-runtime there, as on Windows).
 #
 #     cmake -S launcher -B build/launcher -G Ninja -DCMAKE_BUILD_TYPE=Release
-#     cmake --build build/launcher                      -> build/hotel-luigi-game (Windows: build/hotel-luigi-game.exe, and
-#                                                          hotel-luigi-game.exe at the top, which starts it)
+#     cmake --build build/launcher                      -> build/booside (Windows: build/booside.exe, and
+#                                                          booside.exe at the top, which starts it)
 #
 # Needs the system's SDL3 (3.2 or newer) and FreeType. RmlUi is fetched at the pinned tag below, or taken from
 # -DRMLUI_SOURCE_DIR=<folder> (an RmlUi checkout of that tag) when there is no network.
@@ -35,7 +35,7 @@ endif()
 FetchContent_MakeAvailable(rmlui)
 set(RMLUI_BACKENDS "${rmlui_SOURCE_DIR}/Backends")
 
-add_executable(hotel-luigi-game
+add_executable(booside
 	src/main.cpp
 	src/app.cpp
 	src/build_runner.cpp
@@ -48,25 +48,25 @@ add_executable(hotel-luigi-game
 	"${RMLUI_BACKENDS}/RmlUi_Renderer_SDL_GPU.cpp")
 # src/shim: <SDL3_image/SDL_image.h> for RmlUi's SDL GPU renderer, without the SDL3_image library (ui_render.cpp
 # makes every picture the screens use; files are loaded as BMP)
-target_include_directories(hotel-luigi-game PRIVATE src src/shim "${RMLUI_BACKENDS}")
+target_include_directories(booside PRIVATE src src/shim "${RMLUI_BACKENDS}")
 set(HL_VERSION "dev build" CACHE STRING "The version shown in the launcher (release builds pass the tag, e.g. v0.1.0)")
-target_compile_definitions(hotel-luigi-game PRIVATE RMLUI_SDL_VERSION_MAJOR=3 HL_VERSION="${HL_VERSION}")
-target_link_libraries(hotel-luigi-game PRIVATE RmlUi::Core SDL3::SDL3 ${CMAKE_DL_LIBS})
+target_compile_definitions(booside PRIVATE RMLUI_SDL_VERSION_MAJOR=3 HL_VERSION="${HL_VERSION}")
+target_link_libraries(booside PRIVATE RmlUi::Core SDL3::SDL3 ${CMAKE_DL_LIBS})
 # beside hotel-luigi-runtime, game.so and libhotelluigi.so: the launcher finds the repository from its own place (build/..)
 # $ORIGIN: a release ships libSDL3.so.0 beside it, which libhotelluigi.so (also $ORIGIN) then shares
 set(HL_ORIGIN "$ORIGIN")
-set_target_properties(hotel-luigi-game PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../build"
+set_target_properties(booside PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../build"
 	BUILD_RPATH "${HL_ORIGIN}")
 if(WIN32)
 	# a window program (no console), with UTF-8 as its code page (win32/launcher.rc); C++ runtime linked in, so that it
 	# needs nothing beside it but SDL3.dll
-	target_sources(hotel-luigi-game PRIVATE win32/launcher.rc)
-	set_target_properties(hotel-luigi-game PROPERTIES WIN32_EXECUTABLE ON)
-	target_link_options(hotel-luigi-game PRIVATE -static)
-	target_link_libraries(hotel-luigi-game PRIVATE ole32 uuid)    # the desktop shortcut (IShellLink, platform.cpp)
-	# hotel-luigi-game.exe at the top of a release: starts build/hotel-luigi-game.exe (Windows has no symbolic link to ship there)
-	add_executable(hotel-luigi-game-start WIN32 win32/start.c win32/launcher.rc)
-	target_compile_options(hotel-luigi-game-start PRIVATE -municode)
-	target_link_options(hotel-luigi-game-start PRIVATE -static -municode)
-	set_target_properties(hotel-luigi-game-start PROPERTIES OUTPUT_NAME hotel-luigi-game RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
+	target_sources(booside PRIVATE win32/launcher.rc)
+	set_target_properties(booside PROPERTIES WIN32_EXECUTABLE ON)
+	target_link_options(booside PRIVATE -static)
+	target_link_libraries(booside PRIVATE ole32 uuid)    # the desktop shortcut (IShellLink, platform.cpp)
+	# booside.exe at the top of a release: starts build/booside.exe (Windows has no symbolic link to ship there)
+	add_executable(booside-start WIN32 win32/start.c win32/launcher.rc)
+	target_compile_options(booside-start PRIVATE -municode)
+	target_link_options(booside-start PRIVATE -static -municode)
+	set_target_properties(booside-start PROPERTIES OUTPUT_NAME booside RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
 endif()

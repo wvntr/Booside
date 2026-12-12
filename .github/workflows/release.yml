@@ -4,7 +4,7 @@
 #   Actions > Release > Run workflow, or a PR    -> builds only; the archives are kept as workflow artifacts
 #
 # The archive is the part of this repository a player's PC reads (runtime, lifter tables, launcher screens; env TRIM) with:
-#   build/hotel-luigi-game, libSDL3.so.0   the launcher and the SDL3 it was built with
+#   build/booside, libSDL3.so.0   the launcher and the SDL3 it was built with
 #   build/hlbuild                    the build tool (tools/hlbuild: no Python needed to build the game)
 #   prebuilt/                        the runtime, built here (libhotelluigi.so, hotel-luigi-runtime, libhl_glslang.so with a
 #                                    static glslang, game_shim_eh.o) and the FFmpeg it uses; nothing in it comes from a
@@ -16,8 +16,8 @@
 #
 #
 # Windows (job windows, cross-built on Ubuntu with llvm-mingw; job windows-test then runs it on Windows): a .zip with
-#   hotel-luigi-game.exe                   starts build/hotel-luigi-game.exe
-#   build/hotel-luigi-game.exe, SDL3.dll   the launcher (C++ runtime linked in) and SDL3, built here with llvm-mingw
+#   booside.exe                   starts build/booside.exe
+#   build/booside.exe, SDL3.dll   the launcher (C++ runtime linked in) and SDL3, built here with llvm-mingw
 #   build/libusb-1.0.dll             loaded by SDL3 when present: Switch 2 controllers and GameCube adapters need it (#162)
 #   build/hlbuild.exe                the build tool
 #   prebuilt/                        the runtime: hotel-luigi-runtime.exe (+ .pdb), hl_glslang.dll (static glslang),
@@ -67,7 +67,7 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then v="$GITHUB_REF_NAME"; else v="dev-${GITHUB_SHA::7}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "name=Hotel-Luigi-$v-windows-x86_64" >> "$GITHUB_OUTPUT"
+          echo "name=Booside-$v-windows-x86_64" >> "$GITHUB_OUTPUT"
 
       - name: Packages
         run: |
@@ -205,7 +205,7 @@ jobs:
             -DSDL3_DIR="$RUNNER_TEMP/sdl3/lib/cmake/SDL3" -DFREETYPE_LIBRARY="$RUNNER_TEMP/freetype/lib/libfreetype.a" \
             -DFREETYPE_INCLUDE_DIRS="$RUNNER_TEMP/freetype/include/freetype2" -DHL_VERSION="${{ steps.version.outputs.version }}"
           cmake --build build/launcher
-          ls -la build/hotel-luigi-game.exe hotel-luigi-game.exe
+          ls -la build/booside.exe booside.exe
 
       # hlbuild twice: for this runner (it builds the Windows runtime below) and for Windows (what players run)
       - name: hlbuild
@@ -260,10 +260,10 @@ jobs:
           mkdir -p "$p/build" "$p/deps" "$p/licenses"
           git archive HEAD | tar -x -C "$p"
           (cd "$p" && rm -rf $TRIM)
-          cp hotel-luigi-game.exe "$p/"
-          cp build/hotel-luigi-game.exe "$RUNNER_TEMP/sdl3/bin/SDL3.dll" "$RUNNER_TEMP/libusb/bin/libusb-1.0.dll" "$p/build/"
+          cp booside.exe "$p/"
+          cp build/booside.exe "$RUNNER_TEMP/sdl3/bin/SDL3.dll" "$RUNNER_TEMP/libusb/bin/libusb-1.0.dll" "$p/build/"
           cp tools/hlbuild/build-cpp-win/hlbuild.exe "$p/build/"
-          llvm-strip "$p/build/hotel-luigi-game.exe" "$p/build/SDL3.dll" "$p/build/libusb-1.0.dll" "$p/hotel-luigi-game.exe"
+          llvm-strip "$p/build/booside.exe" "$p/build/SDL3.dll" "$p/build/libusb-1.0.dll" "$p/booside.exe"
           cp -a prebuilt "$p/prebuilt"
           cp -a "$RUNNER_TEMP/llvm-win" "$p/deps/llvm"
           cp "$RUNNER_TEMP/sdl3/LICENSE.txt" "$p/licenses/SDL3.txt"
@@ -297,7 +297,7 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then v="$GITHUB_REF_NAME"; else v="dev-${GITHUB_SHA::7}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "name=Hotel-Luigi-$v-windows-x86_64" >> "$GITHUB_OUTPUT"
+          echo "name=Booside-$v-windows-x86_64" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:

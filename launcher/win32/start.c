@@ -1,4 +1,4 @@
-/* hotel-luigi-game.exe at the top of a Windows release: starts build\hotel-luigi-game.exe beside it with the same arguments, waits
+/* booside.exe at the top of a Windows release: starts build\booside.exe beside it with the same arguments, waits
  * for it and ends with its exit code, so Steam, Playnite or LaunchBox see the game running until it ends (issue 143;
  * on Linux a symbolic link stands there). */
 #include <windows.h>
@@ -17,13 +17,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
 		return 1;
 	lstrcpyW(cmd, L"\"");
 	lstrcatW(cmd, dir);
-	lstrcatW(cmd, L"build\\hotel-luigi-game.exe\" ");
+	lstrcatW(cmd, L"build\\booside.exe\" ");
 	lstrcatW(cmd, args);
 	STARTUPINFOW si = {sizeof si};
 	PROCESS_INFORMATION pi;
 	if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
 	{
-		MessageBoxW(NULL, L"build\\hotel-luigi-game.exe is missing beside this program.", L"Launcher", MB_ICONERROR);
+		MessageBoxW(NULL, L"build\\booside.exe is missing beside this program.", L"Launcher", MB_ICONERROR);
 		return 1;
 	}
 	CloseHandle(pi.hThread);
