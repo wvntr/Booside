@@ -6,7 +6,7 @@
 # The archive is the part of this repository a player's PC reads (runtime, lifter tables, launcher screens; env TRIM) with:
 #   build/booside, libSDL3.so.0   the launcher and the SDL3 it was built with
 #   build/hlbuild                    the build tool (tools/hlbuild: no Python needed to build the game)
-#   prebuilt/                        the runtime, built here (libhotelluigi.so, hotel-luigi-runtime, libhl_glslang.so with a
+#   prebuilt/                        the runtime, built here (libhotelluigi.so, booside-runtime, libhl_glslang.so with a
 #                                    static glslang, game_shim_eh.o) and the FFmpeg it uses; nothing in it comes from a
 #                                    dump (runtime/split), so the player's PC only builds game.so
 #   deps/llvm/                       clang + lld (LLVM_VERSION, trimmed from LLVM's own release), which hlbuild uses:
@@ -20,7 +20,7 @@
 #   build/booside.exe, SDL3.dll   the launcher (C++ runtime linked in) and SDL3, built here with llvm-mingw
 #   build/libusb-1.0.dll             loaded by SDL3 when present: Switch 2 controllers and GameCube adapters need it (#162)
 #   build/hlbuild.exe                the build tool
-#   prebuilt/                        the runtime: hotel-luigi-runtime.exe (+ .pdb), hl_glslang.dll (static glslang),
+#   prebuilt/                        the runtime: booside-runtime.exe (+ .pdb), hl_glslang.dll (static glslang),
 #                                    game_shim_eh.o, libucrtbase.a (game.dll's C functions come from the UCRT, part of
 #                                    Windows 10 and 11) and the FFmpeg DLLs: movies must not depend on the PC's codecs (#68)
 #   deps/llvm/                       clang.exe and ld.lld.exe (LLVM_VERSION, trimmed from LLVM's release), clang's headers
@@ -250,7 +250,7 @@ jobs:
           export HLBUILD_GLSLANG_LIBS="$(echo "$RUNNER_TEMP"/glslang/lib/*.a) -static -lc++"
           HL_VERSION="${{ steps.version.outputs.version }}" tools/hlbuild/build-cpp/hlbuild runtime --out prebuilt --target windows
           llvm-strip prebuilt/hl_glslang.dll
-          llvm-readobj --coff-imports prebuilt/hotel-luigi-runtime.exe | grep 'Name:' | sort -u
+          llvm-readobj --coff-imports prebuilt/booside-runtime.exe | grep 'Name:' | sort -u
           ls -la prebuilt
 
       - name: Package
@@ -284,7 +284,7 @@ jobs:
             dist/*.zip
 
   # the archive as a player unpacks it, on Windows: the build tool's own tests, then the link step on stand-in modules
-  # with the bundled clang.exe and ld.lld.exe and the prebuilt runtime, run until hotel-luigi-runtime.exe has mapped the image
+  # with the bundled clang.exe and ld.lld.exe and the prebuilt runtime, run until booside-runtime.exe has mapped the image
   windows-test:
     needs: windows
     runs-on: windows-2022

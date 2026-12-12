@@ -655,7 +655,7 @@ static void storage_barrier(void) {                /* [witchtime] shader writes 
 #include <dlfcn.h>
 #endif
 /* [witchtime] TEST ONLY: HL_VK_PASSWHY=1: the passes ended, counted by the return address of pass_end's caller (exit: the top 16;
- * addr2line -f -e build/hotel-luigi-runtime <address> names the site) */
+ * addr2line -f -e build/booside-runtime <address> names the site) */
 static struct { void *ra; LONG64 n; } g_pw[64];
 static int g_pw_on = -1;
 static void passwhy_note(void *ra) {

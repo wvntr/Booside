@@ -21,7 +21,7 @@
 #endif
 // the files the build makes in build/ (tools/hlbuild/src/target.rs)
 #define BUILT_VERSION "built_version"    // in build/: the launcher release that last finished a build
-inline const char* const GAME_EXE = "hotel-luigi-runtime" HL_EXE;
+inline const char* const GAME_EXE = "booside-runtime" HL_EXE;
 #ifdef _WIN32
 inline const char* const GAME_LIB = "game.dll";
 #elif defined(__APPLE__)

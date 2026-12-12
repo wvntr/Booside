@@ -42,7 +42,7 @@ Target target_from_args(const std::vector<std::string>& args) {
 
 const char* target_name(Target t) { return t == Target::Linux ? "linux" : t == Target::Windows ? "windows" : "macos"; }
 const char* game_lib(Target t) { return t == Target::Linux ? "game.so" : t == Target::Windows ? "game.dll" : "game.dylib"; }
-const char* game_exe(Target t) { return t == Target::Windows ? "hotel-luigi-runtime.exe" : "hotel-luigi-runtime"; }
+const char* game_exe(Target t) { return t == Target::Windows ? "booside-runtime.exe" : "booside-runtime"; }
 
 std::vector<std::string> clang_flags(Target t) { return t == Target::Windows ? std::vector<std::string>{"--target=x86_64-w64-mingw32"} : std::vector<std::string>{}; }
 std::vector<std::string> pic(Target t) { return t == Target::Windows ? std::vector<std::string>{} : std::vector<std::string>{"-fPIC"}; }

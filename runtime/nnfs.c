@@ -246,7 +246,7 @@ static void rom_mods_init(void) {
     if (env && env[0]) snprintf(tmp, sizeof tmp, "%s", env);
     else {
         GetModuleFileNameA(NULL, tmp, MAX_PATH);
-        char *s = strrchr(tmp, '\\'), *s2 = strrchr(tmp, '/');  /* [witchtime] '/' on Linux: build/hotel-luigi-runtime/../mods was no folder */
+        char *s = strrchr(tmp, '\\'), *s2 = strrchr(tmp, '/');  /* [witchtime] '/' on Linux: build/booside-runtime/../mods was no folder */
         if (s2 > s) s = s2;
         if (s) *s = 0;
         if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(tmp, sizeof tmp, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is (in the launcher's process too) */

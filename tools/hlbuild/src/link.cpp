@@ -36,7 +36,7 @@ static const std::vector<std::string> WIN_LIBS = {"-lSDL3", "-lavformat", "-lavc
                                                   "-lmfreadwrite", "-lmfuuid", "-lole32", "-lshlwapi", "-lopengl32", "-lws2_32", "-ladvapi32", "-luuid"};
 // the shader compiler shim's glslang: the system's shared libraries; HLBUILD_GLSLANG_LIBS replaces it (CI: a static glslang)
 static const char* const GLSLANG_LIBS = "-lglslang -lglslang-default-resource-limits";
-// what game.dll exports to hotel-luigi-runtime.exe (runtime/split, gen/sdkdata.c, gen/sdklift_gen.c, game_shim_eh.c): the
+// what game.dll exports to booside-runtime.exe (runtime/split, gen/sdkdata.c, gen/sdklift_gen.c, game_shim_eh.c): the
 // functions, then the data. A name the runtime uses and this list lacks fails the runtime's link (CI), not the player's.
 static const std::vector<std::string> GAME_EXPORT_FUNCS = {"game_bind", "game_eh_bind"};
 static const std::vector<std::string> GAME_EXPORT_DATA = {
@@ -54,9 +54,9 @@ static const char* const UCRT_IMPLIB = "libucrtbase.a";
 // files are inputs of the player's link, not copied into build/
 static std::vector<std::string> runtime_files(Target t) {
     switch (t) {
-    case Target::Linux: return {"libhotelluigi.so", "hotel-luigi-runtime", "libhl_glslang.so", "game_shim_eh.o"};
-    case Target::Windows: return {"hotel-luigi-runtime.exe", "hl_glslang.dll", "game_shim_eh.o", UCRT_IMPLIB};
-    default: return {"libhotelluigi.dylib", "hotel-luigi-runtime", "libhl_glslang.dylib", "game_shim_eh.o"};
+    case Target::Linux: return {"libhotelluigi.so", "booside-runtime", "libhl_glslang.so", "game_shim_eh.o"};
+    case Target::Windows: return {"booside-runtime.exe", "hl_glslang.dll", "game_shim_eh.o", UCRT_IMPLIB};
+    default: return {"libhotelluigi.dylib", "booside-runtime", "libhl_glslang.dylib", "game_shim_eh.o"};
     }
 }
 
@@ -214,14 +214,14 @@ void build_runtime_macos(const fs::path& repo, const Clang& cl, const std::vecto
     r = cl.run_args(a);
     log(format("libhotelluigi.dylib: link exit {}", r.code.value_or(-1)));
     if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 6000); throw Error("libhotelluigi.dylib did not link"); }
-    // 4. hotel-luigi-runtime: the same runtime as a program of its own
-    fs::path exe = out / "hotel-luigi-runtime";
+    // 4. booside-runtime: the same runtime as a program of its own
+    fs::path exe = out / "booside-runtime";
     a = {"-g", s(rt / "hl_main.c"), s(host)};
     add(a, beside);
     add(a, {"-o", s(exe)});
     r = cl.run_args(a);
-    log(format("hotel-luigi-runtime: link exit {}", r.code.value_or(-1)));
-    if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 3000); throw Error("hotel-luigi-runtime did not link"); }
+    log(format("booside-runtime: link exit {}", r.code.value_or(-1)));
+    if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 3000); throw Error("booside-runtime did not link"); }
     // 5. the shader compiler shim
     fs::path so = out / "libhl_glslang.dylib";
     a = {"-shared", "-fPIC", "-O2", "-w", "-D__declspec(x)=", "-I", s(rt / "posix"), "-I", s(rt / "macos"), "-I", s(rt)};
@@ -272,15 +272,15 @@ void build_runtime_windows(const fs::path& repo, const Clang& cl, const std::vec
     c.add({"-m", "i386:x86-64", "-D", "game.dll", "-d", s(def), "-l", s(implib)});
     RunResult r = run(c);
     if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 3000); throw Error(s(dlltool) + " could not make game.dll's import library"); }
-    // 4. hotel-luigi-runtime.exe: the whole runtime, with its debug information in a PDB and a fixed base (crash addresses
+    // 4. booside-runtime.exe: the whole runtime, with its debug information in a PDB and a fixed base (crash addresses
     // as the logs print them), and its manifest (runtime/win32: UTF-8 as its code page, for paths with any letters in them)
-    fs::path res = objdir / "hotel-luigi-runtime.res";
+    fs::path res = objdir / "booside-runtime.res";
     fs::path rc = utf8_path(cl.path).replace_filename(exe_name("llvm-rc"));
     Command c2(s(rc));
-    c2.add({"-FO", s(res), s(rt / "win32" / "hotel-luigi-runtime.rc")});
+    c2.add({"-FO", s(res), s(rt / "win32" / "booside-runtime.rc")});
     r = run(c2);
     if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 3000); throw Error(s(rc) + " could not compile the program's resources"); }
-    fs::path exe = out / "hotel-luigi-runtime.exe";
+    fs::path exe = out / "booside-runtime.exe";
     make_way(exe); // lld cannot replace a running one
     Strs a = {"-fuse-ld=lld", "-g"};
     for (auto& j : jobs) a.push_back(s(j.second));
@@ -291,8 +291,8 @@ void build_runtime_windows(const fs::path& repo, const Clang& cl, const std::vec
     pdb.replace_extension(".pdb");
     add(a, {"-Xlinker", "--pdb=" + s(pdb), "-Wl,--disable-dynamicbase", "-o", s(exe)});
     r = cl.run_args(a);
-    log(format("hotel-luigi-runtime.exe: link exit {}", r.code.value_or(-1)));
-    if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 6000); throw Error("hotel-luigi-runtime.exe did not link"); }
+    log(format("booside-runtime.exe: link exit {}", r.code.value_or(-1)));
+    if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 6000); throw Error("booside-runtime.exe did not link"); }
     // 5. the shader compiler shim, which the program loads beside it; HLBUILD_GLSLANG_LIBS: a static glslang (CI)
     fs::path dll = out / "hl_glslang.dll";
     make_way(dll);
@@ -383,13 +383,13 @@ void build_runtime(const fs::path& repo, const std::string& clang, Target t, con
     log(format("libhotelluigi.so: link exit {}", r.code.value_or(-1)));
     if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 6000); throw Error("libhotelluigi.so did not link"); }
 
-    // 4. hotel-luigi-runtime: the same runtime as a program of its own (the launcher starts it when it cannot load the
+    // 4. booside-runtime: the same runtime as a program of its own (the launcher starts it when it cannot load the
     // library); what libhotelluigi.so needs from game.so is resolved when it runs
-    fs::path exe = out / "hotel-luigi-runtime";
+    fs::path exe = out / "booside-runtime";
     a = {"-fuse-ld=lld", "-g", s(rt / "hl_main.c"), s(host), "-Xlinker", "-rpath=$ORIGIN", "-Xlinker", "--allow-shlib-undefined", "-o", s(exe)};
     r = cl.run_args(a);
-    log(format("hotel-luigi-runtime: link exit {}", r.code.value_or(-1)));
-    if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 3000); throw Error("hotel-luigi-runtime did not link"); }
+    log(format("booside-runtime: link exit {}", r.code.value_or(-1)));
+    if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 3000); throw Error("booside-runtime did not link"); }
 
     // 5. the shader compiler shim; LoadLibraryA("hl_glslang.dll") opens it beside the program
     fs::path so = out / "libhl_glslang.so";
@@ -449,7 +449,7 @@ void link_game(const fs::path& repo, const std::string& clang, Target t, const c
     std::string name = game_lib(t);
     fs::path dll = build / name;
     // lld cannot replace a game.dll a running game has loaded either (#127)
-    if (is_windows(t) && make_way(dll)) log(format("{}: the old one is in use (a hotel-luigi-runtime.exe still running?), moved to old/", name));
+    if (is_windows(t) && make_way(dll)) log(format("{}: the old one is in use (a booside-runtime.exe still running?), moved to old/", name));
     auto t1 = std::chrono::steady_clock::now();
     Strs a;
     if (is_macos(t)) // with libSystem (Apple's linker wants it in every library); the rest is looked up when the game starts
@@ -580,7 +580,7 @@ void run_step(const fs::path& repo, const std::string& clang, Target t, const co
         auto& [dir, files] = *pb;
         for (auto& f : files) {
             if (link_input(f)) continue;
-            if (install(dir / utf8_path(f), build / utf8_path(f))) log(format("{}: the old one is in use (a hotel-luigi-runtime.exe still running?), moved to old/", f));
+            if (install(dir / utf8_path(f), build / utf8_path(f))) log(format("{}: the old one is in use (a booside-runtime.exe still running?), moved to old/", f));
         }
         log(format("runtime: prebuilt, {} files from {}/", files.size(), PREBUILT));
         shim = dir / "game_shim_eh.o";
@@ -597,7 +597,7 @@ void run_step(const fs::path& repo, const std::string& clang, Target t, const co
         auto n = fs::file_size(build / utf8_path(f), ec);
         return ec ? 0.0 : (double)n / (double)(1 << 20);
     };
-    std::string host = is_windows(t) ? "hotel-luigi-runtime.exe" : is_macos(t) ? "libhotelluigi.dylib" : "libhotelluigi.so";
+    std::string host = is_windows(t) ? "booside-runtime.exe" : is_macos(t) ? "libhotelluigi.dylib" : "libhotelluigi.so";
     log(format("{}: {:.1f} MB, {} {:.0f} MB (TOOLCHAIN={})", s(build / utf8_path(host)), mb(host), game_lib(t), mb(game_lib(t)), target_name(t)));
 }
 
@@ -632,7 +632,7 @@ std::vector<std::string> pe_imports(const Bytes& b) {
 
 std::vector<std::string> prebuilt_missing(const fs::path& repo) {
 #ifdef _WIN32
-    fs::path exe = repo / PREBUILT / "hotel-luigi-runtime.exe";
+    fs::path exe = repo / PREBUILT / "booside-runtime.exe";
     const char* sr = std::getenv("SystemRoot");
     fs::path sys = fs::path(sr ? sr : "C:\\Windows") / "System32";
     Bytes b;

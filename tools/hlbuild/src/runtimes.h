@@ -2,7 +2,7 @@
 // (NOTICE.md), downloaded on the player's PC once the player accepted that vendor's licence (the launcher's Get DLSS /
 // Get FSR 4 / Get XeSS, which pass the flag to `hlbuild setup` through `booside --prepare`).
 // Each file comes from its vendor's GitHub repository at one pinned commit, is checked against its SHA-256 and goes in
-// the folder above the build's hotel-luigi-runtime (layout::data_root: the install folder, or the data folder when the
+// the folder above the build's booside-runtime (layout::data_root: the install folder, or the data folder when the
 // install is read-only): where runtime/nvn_vk_dlss.c, nvn_vk_fsr4.c, nvn_vk_xess.c and nvn_vk_fg.c look first. A file already there
 // with the pinned SHA-256 is not downloaded again; a vendor whose files are there in another version (the player's own)
 // is left as it is.

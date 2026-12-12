@@ -74,12 +74,12 @@
 				</div>
 			</div>
 			<div class="actions">
-				<div class="hold">{{ verified ? 'Your dump checks out. Begin the build.' : 'Choose the folder or file, then check the dump.' }}</div>
-				<div class="btn primary" data-if="!verified" data-event-click="check_dump()"><div class="fill"></div><span>{{ checking ? 'Checking…' : 'Check dump' }}</span></div>
+				<div class="hold">{{ verified ? 'All set! Begin the build!' : 'Choose the folder/file.' }}</div>
+				<div class="btn primary" data-if="!verified" data-event-click="check_dump()"><div class="fill"></div><span>{{ checking ? 'Checking...' : 'Check dump' }}</span></div>
 				<div class="btn primary" data-if="verified" data-event-click="start_build()"><div class="fill"></div><span>Begin build</span></div>
 			</div>
 		</div>
-		<div class="fl">About 15 minutes on 16 threads  ·  About 9 GB of free space  ·  Close the window any time; it resumes</div>
+		<div class="fl">Note: You need at least ~9 GB of free space on your disk!</div>
 	</div>
 	<div class="foot">
 		<div class="hint" key="back"><img class="gl" data-attr-src="glyph_back"/><span>Back</span></div>
@@ -149,14 +149,10 @@
 			<div class="tab on"><div>Mods</div></div>
 			<div class="tab home" data-event-click="go('title')"><div>{{ app_name }}</div></div>
 		</div>
-		<div class="head">Your mods</div>
-		<div class="para">
-			<p>Each mod sits in its own folder in the mods folder: code patches (<em>.pchtxt</em>, <em>.ips</em>) or a <em>romfs</em> folder.</p>
-			<p>Data mods apply at the next start. Code mods rebuild from the mods step.</p>
-		</div>
+		<div class="head">Your Mods</div>
 		<div class="actions">
-			<div class="btn primary" id="mods_apply" data-if="mods_rebuild" data-event-click="start_build()"><div class="fill"></div><span>Apply and rebuild</span></div>
-			<div class="btn" id="mods_open" data-class-autofocus="mods.size == 0" data-event-click="open_mods()"><div class="fill"></div><span>Open mods folder</span></div>
+			<div class="btn primary" id="mods_apply" data-if="mods_rebuild" data-event-click="start_build()"><div class="fill"></div><span>Apply and Rebuild</span></div>
+			<div class="btn" id="mods_open" data-class-autofocus="mods.size == 0" data-event-click="open_mods()"><div class="fill"></div><span>Open Mods Folder</span></div>
 		</div>
 		<div class="col">
 			<div class="rows">
@@ -166,13 +162,13 @@
 					<div class="tag">{{ m.kind }}</div>
 				</div>
 			</div>
-			<div class="empty" data-if="mods.size == 0">No mods yet. Put each one in its own folder in the mods folder: code patches (.pchtxt, .ips) or a romfs folder.</div>
+			<div class="empty" data-if="mods.size == 0">There are no mods... yet!</div>
 			<div class="error" data-if="mods_error != ''">{{ mods_error }}</div>
 		</div>
 		<div class="line l2">{{ mods_summary }}</div>
 	</div>
 	<div class="foot">
-		<div class="hint" key="ok"><img class="gl" data-attr-src="glyph_ok"/><span>Turn on or off</span></div>
+		<div class="hint" key="ok"><img class="gl" data-attr-src="glyph_ok"/><span>Turn On/Off</span></div>
 		<div class="hint" key="back"><img class="gl" data-attr-src="glyph_back"/><span>Back</span></div>
 	</div>
 </div>

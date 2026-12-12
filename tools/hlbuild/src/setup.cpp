@@ -787,9 +787,9 @@ void step_compile(Ctx& cx) {
 }
 
 Strs link_outputs(Target t) {
-    if (t == Target::Windows) return {"game.dll", "hotel-luigi-runtime.exe"};
-    if (t == Target::MacOS) return {"game.dylib", "libhotelluigi.dylib", "hotel-luigi-runtime"};
-    return {"game.so", "libhotelluigi.so", "hotel-luigi-runtime"};
+    if (t == Target::Windows) return {"game.dll", "booside-runtime.exe"};
+    if (t == Target::MacOS) return {"game.dylib", "libhotelluigi.dylib", "booside-runtime"};
+    return {"game.so", "libhotelluigi.so", "booside-runtime"};
 }
 
 void step_link(Ctx& cx) {

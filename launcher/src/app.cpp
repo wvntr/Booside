@@ -70,7 +70,7 @@ struct SettingDef {
 	const char *file = "/graphics.ini", *section = "";
 };
 #if defined(_WIN32)
-#define UPSCALER_NOTE "FSR 3.1, DLSS, FSR 4 or XeSS (DLSS, FSR 4 and XeSS need their files, below)"
+#define UPSCALER_NOTE "Choose between FSR 3.1, DLSS, FSR 4 or XeSS."
 #elif defined(__linux__) && defined(__x86_64__)
 #define UPSCALER_NOTE "FSR 3.1, DLSS, FSR 4 or XeSS (DLSS needs its file, below; FSR 4, XeSS: Windows)"
 #else
@@ -80,18 +80,18 @@ struct SettingDef {
 const std::vector<SettingDef>& setting_defs()
 {
 	static const std::vector<SettingDef> d = {
-		{"window", "Display mode", "Windowed, or the monitor the window is on", {{"windowed", "Windowed"}, {"borderless", "Borderless"}, {"fullscreen", "Fullscreen"}}, 0},
-		{"size", "Window size", "The window in windowed mode",     // the file's width and height (read_setting)
-			{{"1280x720", "1280 × 720"}, {"1600x900", "1600 × 900"}, {"1920x1080", "1920 × 1080"}, {"2560x1440", "2560 × 1440"}, {"3840x2160", "3840 × 2160"}}, 0},
-		{"vsync", "V-Sync", "V-Sync locks the frame rate to your monitor's refresh rate, preventing tearing, but can also increase input latency.",
+		{"window", "Display mode", "Windowed", {{"windowed", "Windowed"}, {"borderless", "Borderless"}, {"fullscreen", "Fullscreen"}}, 0},
+		{"size", "Window Size", "Changes the window size in pixels.",     // the file's width and height (read_setting)
+			{{"1280x720", "1280x720 (HD)"}, {"1600x900", "1600x900 (HD+)"}, {"1920x1080", "1920x1080 (FHD)"}, {"2560x1440", "2560x1440 (QHD)"}, {"3840x2160", "3840x2160 (4K)"}}, 0},
+		{"vsync", "V-Sync", "V-Sync locks the FPS to your monitor's refresh rate. This can help reduce screen tearing at cost of input latency.",
 			{{"auto", "Auto"}, {"display", "Display"}, {"clock", "Clock"}, {"off", "Off"}, {"on", "On"}, {"mailbox", "Mailbox"}}, 0},
 		{"frame_rate", "Max FPS", "Defines the maximum FPS that the animations and visuals can run at. This settings does not affect the game's physics and still run at 30 FPS, giving the feeling of input lag.",
 			{{"30", "30 fps"}, {"40", "40 fps"}, {"60", "60 fps"}, {"90", "90 fps"}, {"120", "120 fps"}, {"144", "144 fps"}, {"165", "165 fps"}, {"240", "240 fps"}}, 0},
 		{"frame_time_overlay", "Performance Overlay", "Shows some performance details at the top right of the window.", {{"off", "Off"}, {"on", "On"}}, 0},
 		{"console_mode", "Console Mode", "Changes the Switch state, being either Docked (1080p) or Handheld (720p). This option has a small performance impact.",
 			{{"docked", "Docked (1080p)"}, {"handheld", "Handheld (720p)"}}, 1, "docked"},
-		{"resolution_scale", "Game Resolution", "Changes the game's internal resolution multiplier. Can greatly impact performance, it is highly recommended to have a powerful GPU.",
-			{{"0.4", "0.4 ×"}, {"0.5", "0.5 ×"}, {"0.6", "0.6 ×"}, {"0.75", "0.75 ×"}, {"0.8", "0.8 ×"}, {"1.0", "1.0 ×"}, {"1.2", "1.2 ×"}, {"1.6", "1.6 ×"}, {"2.0", "2.0 ×"}, {"2.4", "2.4 ×"}, {"3.0", "3.0 ×"}},
+		{"resolution_scale", "Game Resolution", "Multiplies the game resolution. Can negatively impact performance, a strong GPU is recommended.",
+			{{"0.4", "0.4x"}, {"0.5", "0.5x"}, {"0.6", "0.6x"}, {"0.75", "0.75x"}, {"0.8", "0.8x"}, {"1.0", "1.0x"}, {"1.2", "1.2x"}, {"1.6", "1.6x"}, {"2.0", "2.0x"}, {"2.4", "2.4x"}, {"3.0", "3.0x"}},
 			1, "1.0"},
 		{"shadow_scale", "Shadow Resolution", "Changes the resolution of shadow maps multiplier. This option has a low-to-medium performance impact.",
 			{{"1", "1x (Native)"}, {"2", "2x"}, {"4", "4x"}}, 1, "1"},
@@ -102,9 +102,9 @@ const std::vector<SettingDef>& setting_defs()
 		{"hdr_format", "HDR format", "HDR10 (10-bit PQ) or scRGB (16-bit linear float)", {{"hdr10", "HDR10"}, {"scrgb", "scRGB"}}, 1},
 		{"hdr_paper_white", "HDR white", "The game's white with HDR on; Auto is the desktop's",
 			{{"auto", "Auto"}, {"100", "100 nits"}, {"150", "150 nits"}, {"200", "200 nits"}, {"250", "250 nits"}, {"300", "300 nits"}, {"400", "400 nits"}}, 1},
-		{"hdr_peak", "HDR peak", "Your monitor's peak brightness, for the scene's lights",
+		{"hdr_peak", "HDR Peak", "Adjusts your monitor's peak brightness for the lighting.",
 			{{"auto", "Auto"}, {"400", "400 nits"}, {"600", "600 nits"}, {"800", "800 nits"}, {"1000", "1000 nits"}, {"1500", "1500 nits"}, {"2000", "2000 nits"}, {"4000", "4000 nits"}}, 1},
-		{"hdr_gamma", "HDR Gamma", "Changes the HDR Gamma mode. Gamma 2.2 has deep blacks, sRGB has lighter darks.", {{"2.2", "Gamma 2.2"}, {"srgb", "sRGB"}}, 1},
+		{"hdr_gamma", "HDR Gamma", "Changes the HDR Gamma mode. Gamma 2.2: Gives deep blacks.\nsRGB: Gives lighter darks.", {{"2.2", "Gamma 2.2"}, {"srgb", "sRGB"}}, 1},
 		{"aspect_ratio", "Aspect Ratio", "Changes the game's Aspect Ratio. If unsure, choose 'Auto'.",
 			{{"16:9", "16:9"}, {"auto", "Auto"}}, 1},
 		{"aspect", "Fitting Mode", "Changes how the picture is displayed.", {{"keep", "Off"}, {"stretch", "Stretch to Window"}}, 1},
@@ -116,9 +116,9 @@ const std::vector<SettingDef>& setting_defs()
 			 {"xess", "XeSS (Native AA)"}, {"xess_quality", "XeSS (Quality)"}, {"xess_balanced", "XeSS (Balanced)"}, {"xess_performance", "XeSS (Performance)"}, {"xess_ultra_performance", "XeSS (Ultra Performance)"}}, 2},
 		{"sharpness", "Sharpness", "Changes the amount of sharpening applied after the upscaling. (Needs Upscaling turned ON)",
 			{{"0", "Off"}, {"20", "20%"}, {"40", "40%"}, {"60", "60%"}, {"80", "80%"}, {"100", "100%"}}, 2},
-		{"frame_generation", "Frame Generation", "Experimental: twice the frame rate (needs Upscaling and DLSS or FSR 4 files)", {{"off", "Off"}, {"on", "On"}}, 2},
-		{"frame_generator", "Frame Generator", "Changes the frame generation method, you can choose between AMD FSR and NVIDIA DLSS (requires an RTX 40 series GPU or newer!).", {{"fsr", "FSR"}, {"dlss", "DLSS"}}, 2},
-		{"frame_generation_hud", "Frame Generation: HUD", "Keeps HUD and prompts sharp if FG is enabled, this option can cause flickering.", {{"on", "On"}, {"off", "Off"}}, 2},
+		{"frame_generation", "Frame Generation (FG)", "A technology that generates fake frames, frame and input latency will be worse.", {{"off", "Off"}, {"on", "On"}}, 2},
+		{"frame_generator", "FG Backend", "Changes the FG technology between AMD FSR and NVIDIA DLSS (requires RTX 40 series or newer).", {{"fsr", "FSR"}, {"dlss", "DLSS"}}, 2},
+		{"frame_generation_hud", "FG HUD Fix", "Keeps HUD and prompts sharp while FG is enabled, this can cause flickering.", {{"on", "On"}, {"off", "Off"}}, 2},
 		{"button_prompts", "Button Prompts", "Changes the in-game button prompts to match your controller type.",
 			{{"auto", "Auto"}, {"playstation", "PlayStation™"}, {"xbox", "Xbox™"}, {"switch", "Nintendo Switch™"}, {"keyboard", "Keyboard"}}, 3, nullptr, "/controllers.ini", "general"},
 		{"layout", "Face buttons", "Which button is A and confirms: the right one (Nintendo) or the one marked A",
@@ -132,10 +132,10 @@ const std::vector<SettingDef>& setting_defs()
 		{"language", "Language", "Changes the game language to one of the available ones.",
 			{{"auto", "Auto"}, {"en-US", "English (United States)"}, {"en-GB", "English (United Kingdom)"}, {"es", "Español (España)"},
 			 {"es-419", "Español (Latinoamérica)"}, {"fr", "Français"}, {"fr-CA", "Français (Canada)"}, {"de", "Deutsch"},
-			 {"it", "Italiano"}, {"nl", "Nederlands"}, {"ja", "日本語"}, {"ko", "한국어"},
+			 {"it", "Italiano"}, {"nl", "Nederlands"}, {"ja", "日本語"}, {"ko", "Korean"},
 			 {"zh-Hans", "中文 (简体)"}, {"zh-Hant", "中文 (繁體)"}},
 			4},
-		{"audio_output", "Audio Output", "Changes the game's audio output method.", {{"stereo", "Stereo"}, {"surround", "Surround (5.1)"}}, 4},
+		{"audio_output", "Audio Backend", "Changes the backend used to render audio.", {{"stereo", "Stereo"}, {"surround", "Surround (5.1)"}}, 4},
 		{"volume", "Volume", "Self-explanatory.",
 			{{"0", "Muted"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}, {"125", "125%"}, {"150", "150%"}, {"175", "175%"}, {"200", "200%"}}, 4, "100"},
 		// the launcher's own (config/launcher.ini; the game never reads it): App::sound
@@ -1268,14 +1268,14 @@ void App::refresh_title()
 			footer_info += ", " + std::to_string(mods_on) + (mods_on == 1 ? " mod on" : " mods on");
 	}
 	if (!update_tag.empty() && us == update::State::available)
-		footer_info += " · Update " + update_tag + " available";
+		footer_info += " · Update " + update_tag + " available!";
 	version = HL_VERSION;
 	// the staircase of bars
 	menu.clear();
 	if (built)
 		menu.push_back({"Play", "", "play", false});
 	else
-		menu.push_back({"Set up", "", "setup", false});
+		menu.push_back({"Setup", "", "setup", false});
 	if (!update_tag.empty() && us != update::State::working)
 		menu.push_back({"Update", update_tag, "update", false});
 	menu.push_back({"Mods", "", "mods", false});
@@ -1283,7 +1283,7 @@ void App::refresh_title()
 	if (built)
 	{
 		menu.push_back({"Rebuild", "", "build", false});
-		menu.push_back({"Change dump", "", "setup", false});
+		menu.push_back({"Change Dump", "", "setup", false});
 	}
 	menu.push_back({"Quit", "", "quit", true});
 	model.DirtyVariable("built");
@@ -1306,9 +1306,9 @@ void App::refresh_build()
 		progress = runner.to_compile > 0 ? float(runner.compiled) / float(runner.to_compile) : 0;
 		percent = int(progress * 100 + .5f);
 		phase = "converting textures";
-		build_aside = "archive " + std::to_string(runner.compiled) + " of " + std::to_string(runner.to_compile) + " · " + minutes(now_seconds() - runner.started_at) + " so far";
-		build_line = stale ? "Converting textures. Stop it to rebuild; Settings goes on with it later."
-			: "Converting textures. Play stops it; Settings goes on with it later.";
+		build_aside = "Archive " + std::to_string(runner.compiled) + " of " + std::to_string(runner.to_compile) + " · " + minutes(now_seconds() - runner.started_at) + " elapsed.";
+		build_line = stale ? "Converting textures..."
+			: "Converting textures...";
 		log.clear();
 		for (size_t i = runner.lines.size() > 6 ? runner.lines.size() - 6 : 0; i < runner.lines.size(); i++)
 			log.push_back(runner.lines[i]);
@@ -1381,7 +1381,7 @@ void App::refresh_build()
 	building = run;
 	converting = false;
 	phase = run ? phase_of(runner.current) : complete ? "ready" : !runner.failed.empty() ? "stopped" : progress > 0 ? "paused" : "not started";
-	build_aside = run ? "step " + std::to_string(std::max(cur, 0) + 1) + " of " + std::to_string(BuildRunner::steps().size()) + " · " + minutes(now_seconds() - runner.started_at) + " so far" : phase;
+	build_aside = run ? "Step " + std::to_string(std::max(cur, 0) + 1) + " of " + std::to_string(BuildRunner::steps().size()) + " \n " + minutes(now_seconds() - runner.started_at) + " elapsed." : phase;
 	if (run)
 	{
 		std::string doing = phase_of(runner.current);

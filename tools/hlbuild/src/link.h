@@ -1,6 +1,6 @@
 // The `link` step: build/game.so (Windows: game.dll, macOS: game.dylib) from the lifted objects and the player's own tables, beside the
-// runtime (libhotelluigi.so, hotel-luigi-runtime, libhl_glslang.so; Windows: hotel-luigi-runtime.exe, hl_glslang.dll; macOS:
-// libhotelluigi.dylib, hotel-luigi-runtime, libhl_glslang.dylib).
+// runtime (libhotelluigi.so, booside-runtime, libhl_glslang.so; Windows: booside-runtime.exe, hl_glslang.dll; macOS:
+// libhotelluigi.dylib, booside-runtime, libhl_glslang.dylib).
 //
 // The runtime holds nothing from the dump: the few values it needs from it (runtime/split) are data in game.so
 // (runtime/hl_tables.c, with gen/sdkdata.c and gen/sdklift_gen.c). So a release ships the runtime prebuilt (prebuilt/,
@@ -8,7 +8,7 @@
 // headers or libraries (runtime/freestanding). A checkout without prebuilt/, or whose runtime sources changed since,
 // builds the runtime here, against the system's SDL3, FFmpeg, glslang and GL.
 //
-// Windows: the runtime is one program, hotel-luigi-runtime.exe, importing game.dll's tables (GAME_EXPORTS) through an
+// Windows: the runtime is one program, booside-runtime.exe, importing game.dll's tables (GAME_EXPORTS) through an
 // import library made from game.def. game.dll imports nothing from it: the calls back into the runtime go through the
 // pointers game_bind hands over (game_shim.c). It is linked without the C runtime's start-up code and imports the few C
 // functions it calls from the UCRT, which every Windows 10 and 11 has, through mingw-w64's libucrtbase.a (shipped in

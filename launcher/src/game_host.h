@@ -1,8 +1,8 @@
 // Starting the game. With build/libhotelluigi.so the game runs in this process and takes over the launcher's window
-// (runtime/display.c); when it ends, the launcher starts again in a new window. Without it, build/hotel-luigi-runtime runs as a
-// child while the launcher's window is hidden. On Windows it always runs as a child (hotel-luigi-runtime.exe makes its own
-// window). Either way its output goes to build/run/hotel-luigi-runtime.log, and the four runs before stay in
-// hotel-luigi-runtime.1.log (the last) to .4.log.
+// (runtime/display.c); when it ends, the launcher starts again in a new window. Without it, build/booside-runtime runs as a
+// child while the launcher's window is hidden. On Windows it always runs as a child (booside-runtime.exe makes its own
+// window). Either way its output goes to build/run/booside-runtime.log, and the four runs before stay in
+// booside-runtime.1.log (the last) to .4.log.
 #pragma once
 #include "config.h"
 #include <SDL3/SDL.h>
@@ -34,5 +34,5 @@ void program_switch_drop(const Paths& paths);
 // `relaunch`, unless the player closed the window).
 [[noreturn]] void run_in_process(GameStart& start, const Paths& paths, SDL_Window* window, bool relaunch);
 
-// The fallback: hotel-luigi-runtime as a child process, waited for while the window is hidden. Returns its exit code.
+// The fallback: booside-runtime as a child process, waited for while the window is hidden. Returns its exit code.
 int run_child(const Paths& paths, SDL_Window* window, int program = 0);

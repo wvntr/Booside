@@ -3523,7 +3523,7 @@ static void prep_start(void) {
     if (!on || !g_m4_on) { printf("nvn_vk_prep: the preparation of every container is off (%s)\n", e && !atoi(e) ? "HL_VK_PREP=0" : "HL_VK_HANDOVER=0"); return; }
     g_prep_thread = CreateThread(NULL, 8 << 20, prep_main, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);      /* [Witch Time issue 368] 8 MB, as pw_main's */
 }
-/* `hotel-luigi-runtime --prepare-shaders [folder]` (boot.c): no game, no window, no Vulkan device. Every *.bnsh file of the folder
+/* `booside-runtime --prepare-shaders [folder]` (boot.c): no game, no window, no Vulkan device. Every *.bnsh file of the folder
  * (tools_vk/bnsh_extract.py writes them from data.arc) is walked as the scan above walks a container in the game's memory
  * (file offsets instead of pointers) and its stages are translated on the workers: ..\cache\vk\stage and \spv are then
  * what a run finds when the game loads the container. Pipelines are NOT made here: they need the GPU and the pass a pair

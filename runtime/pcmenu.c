@@ -193,7 +193,7 @@ static const Row k_rows[] = {
     /* ---- Sub-page 3: Rebind keys, [keyboard] of controllers.ini (issue 338 of Witch Time) ---- */
     {"kb_reset", "Reset to defaults", "Every key, mouse button and mouse camera setting back to the defaults. Press again to confirm.", NULL, "reset", A_KB_RESET, 0,
      {"reset"}, {"Reset"}, 0, 3},
-    {"mouse_camera", "Mouse camera", "The mouse moves the camera while the game window is in front. Esc or Alt+Tab lets the cursor go.", NULL, "on", A_MOUSE_CAM, 0,
+    {"mouse_camera", "Mouse aim", "Luigi aims the Poltergust at the cursor while you use it. Esc or Alt+Tab lets the cursor go.", NULL, "on", A_MOUSE_CAM, 0,
      {"off", "on"}, {"Off", "On"}, 0, 3},
     {"mouse_sensitivity", "Mouse sensitivity", "How fast the mouse turns the camera. 1.0 \xC3\x97: full speed at 1200 counts a second.", NULL, "1.0", A_MOUSE_SENS, 0,
      {"0.25", "0.5", "0.75", "1.0", "1.25", "1.5", "2.0", "2.5", "3.0"},
@@ -774,9 +774,9 @@ static void draw_prep(int W, int H) {
     if (g_bg && (g_bg_w != W || g_bg_h != H)) { free(g_bg); g_bg = NULL; }
     if (!g_bg) {
         glass(0, W, H, s, 0);
-        plate(72 * s, 60 * s, 46 * s, "First start", s);
-        text(&g_f_head, 72 * s, (int)(150 * s + 54 * s * 0.78f), "Preparing shaders", 54 * s, C_WHITE, 0);
-        text(&g_f_ui, 72 * s, (int)(596 * s), "First start only  \xC2\xB7  Closing the window keeps what is done", 16 * s, C_PALE, 0);
+        plate(72 * s, 60 * s, 46 * s, "Shader Compiling", s);
+        text(&g_f_head, 72 * s, (int)(150 * s + 54 * s * 0.78f), "Compiling shaders...", 54 * s, C_WHITE, 0);
+        text(&g_f_ui, 72 * s, (int)(596 * s), "This will only happen once, please wait.", 16 * s, C_PALE, 0);
         foot(0, W, H, s);
         text_a(&g_f_ui, 72 * s, (int)(H - 32 * s + 15 * s * 0.36f), g_prep.info, 15 * s, C_WHITE, 0, 0.8f);
         g_bg = malloc((size_t)W * H * 4); g_bg_w = W; g_bg_h = H;
@@ -792,7 +792,7 @@ static void draw_prep(int W, int H) {
     if (g_prep.reading) snprintf(t, sizeof t, "reading the game data");
     else snprintf(t, sizeof t, "%lld of about %lld stages", g_prep.done, g_prep.total);
     text(&g_f_ui, x, pb - (int)(26 * s), t, 18 * s, C_PALE, 0);
-    if (g_prep.eta >= 0) snprintf(t, sizeof t, "about %d:%02d left", g_prep.eta / 60, g_prep.eta % 60); else snprintf(t, sizeof t, "working out the time left");
+    if (g_prep.eta >= 0) snprintf(t, sizeof t, "~%d:%02d left.", g_prep.eta / 60, g_prep.eta % 60); else snprintf(t, sizeof t, "Calculating time left...");
     text(&g_f_ui, x, pb, t, 18 * s, C_PALE, 0);
     int bx = (int)(72 * s), by = (int)(536 * s), bw = (int)(560 * s), bh = (int)(22 * s);      /* the bar: bordered as a row, filling from its left end */
     rect(bx, by, bw, bh, C_ROW, 0.7f);

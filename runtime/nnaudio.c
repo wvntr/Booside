@@ -338,17 +338,17 @@ static void audio_OpenDefaultAudioOut(Ctx *c) {       /* (AudioOut *, nn::os::Sy
         if (r != MMSYSERR_NOERROR) { g_wave = NULL; printf("nn::audio: waveOutOpen failed (%u): no sound, buffers are released by the clock\n", (unsigned)r); }
         else {
             waveOutPause(g_wave);                     /* nothing plays before StartAudioOut */
-            /* Test copies are silent: only the copy a person plays (hotel-luigi-runtime) is audible,
+            /* Test copies are silent: only the copy a person plays (booside-runtime) is audible,
              * like the window rule in display.c. The device stays open, so timing is the same as with sound.
              * HL_VOLUME=<0..100> overrides either way. */
             char exe[MAX_PATH] = "";
             GetModuleFileNameA(NULL, exe, sizeof exe);
             const char *base = strrchr(exe, '\\') ? strrchr(exe, '\\') + 1 : exe, *vol = getenv("HL_VOLUME");
 #ifndef _WIN32
-            base = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;      /* Linux: hotel-luigi-runtime, a / path */
-            int percent = vol ? atoi(vol) : !strcmp(base, "hotel-luigi-runtime") ? 100 : 0;
+            base = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;      /* Linux: booside-runtime, a / path */
+            int percent = vol ? atoi(vol) : !strcmp(base, "booside-runtime") ? 100 : 0;
 #else
-            int percent = vol ? atoi(vol) : !_stricmp(base, "hotel-luigi-runtime.exe") ? 100 : 0;   /* [Recomps#1] our exe is audible */
+            int percent = vol ? atoi(vol) : !_stricmp(base, "booside-runtime.exe") ? 100 : 0;   /* [Recomps#1] our exe is audible */
 #endif
             if (percent < 0) percent = 0;
             if (percent > 100) percent = 100;

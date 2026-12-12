@@ -1,6 +1,6 @@
 # The launcher. Builds the game from the player's dump (hlbuild setup) and plays it in the same window
 # (build/libhotelluigi.so). SDL3 + RmlUi on SDL's GPU API; Linux, Windows (llvm-mingw) and macOS (the game runs as
-# build/hotel-luigi-runtime there, as on Windows).
+# build/booside-runtime there, as on Windows).
 #
 #     cmake -S launcher -B build/launcher -G Ninja -DCMAKE_BUILD_TYPE=Release
 #     cmake --build build/launcher                      -> build/booside (Windows: build/booside.exe, and
@@ -52,7 +52,7 @@ target_include_directories(booside PRIVATE src src/shim "${RMLUI_BACKENDS}")
 set(HL_VERSION "dev build" CACHE STRING "The version shown in the launcher (release builds pass the tag, e.g. v0.1.0)")
 target_compile_definitions(booside PRIVATE RMLUI_SDL_VERSION_MAJOR=3 HL_VERSION="${HL_VERSION}")
 target_link_libraries(booside PRIVATE RmlUi::Core SDL3::SDL3 ${CMAKE_DL_LIBS})
-# beside hotel-luigi-runtime, game.so and libhotelluigi.so: the launcher finds the repository from its own place (build/..)
+# beside booside-runtime, game.so and libhotelluigi.so: the launcher finds the repository from its own place (build/..)
 # $ORIGIN: a release ships libSDL3.so.0 beside it, which libhotelluigi.so (also $ORIGIN) then shares
 set(HL_ORIGIN "$ORIGIN")
 set_target_properties(booside PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../build"

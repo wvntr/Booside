@@ -45,7 +45,7 @@ Game speed must be the same at 30, 60 and 120: the opening cutscene takes as lon
 
 ## 4. By hand (before a release; what a script cannot judge)
 
-- A real window: `build/hotel-luigi-runtime targets/exefs/main.elf` from `build/run` with `HL_ROMFS=$PWD/../../targets/romfs`.
+- A real window: `build/booside-runtime targets/exefs/main.elf` from `build/run` with `HL_ROMFS=$PWD/../../targets/romfs`.
 - Controller: move, Poltergust, the menu; rumble.
 - Sound in the cutscene and the lobby; no crackle at 60 and 120.
 - `window = borderless` on an ultrawide monitor with `aspect_ratio = auto`: the picture fills the screen, the HUD is

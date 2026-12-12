@@ -559,7 +559,7 @@ static void crash_signal(int sig, siginfo_t *si, void *uc) {
 #ifdef __APPLE__
         if (!g && i < 16) { Dl_info di; if (dladdr(pcs[i], &di) && di.dli_sname) printf("  host %p %s+0x%lx\n", pcs[i], di.dli_sname, (unsigned long)((uintptr_t)pcs[i] - (uintptr_t)di.dli_saddr)); else printf("  host %p\n", pcs[i]); }
 #else
-        if (!g && i < 16) printf("  host %p\n", pcs[i]);   /* addr2line -e hotel-luigi-runtime / game.so */
+        if (!g && i < 16) printf("  host %p\n", pcs[i]);   /* addr2line -e booside-runtime / game.so */
 #endif
     }
     report_and_exit(4);

@@ -24,9 +24,9 @@ namespace {
 std::string program_dir(int program) { return program ? "/program" + std::to_string(program) : ""; }
 std::string main_elf(const Paths& paths, int program = 0) { return paths.data + "/targets" + program_dir(program) + "/exefs/main.elf"; }
 std::string program_build(const Paths& paths, int program) { return paths.build + program_dir(program); }
-std::string game_log(const Paths& paths) { return paths.run + "/hotel-luigi-runtime.log"; }
+std::string game_log(const Paths& paths) { return paths.run + "/booside-runtime.log"; }
 
-// the last runs' logs stay beside the new one: hotel-luigi-runtime.1.log is the run before, up to .4
+// the last runs' logs stay beside the new one: booside-runtime.1.log is the run before, up to .4
 void keep_old_logs(const std::string& log)
 {
 	namespace fs = std::filesystem;
@@ -59,8 +59,8 @@ int g_out = -1, g_err = -1;                   // the launcher's own stdout / std
 std::vector<std::string> g_env;
 std::vector<char*> g_envp;
 
-// The game's output goes to build/run/hotel-luigi-runtime.log, as on Windows: a launcher started from a desktop entry has no
-// terminal, and the log is what a bug report needs (the run before is in hotel-luigi-runtime.1.log)
+// The game's output goes to build/run/booside-runtime.log, as on Windows: a launcher started from a desktop entry has no
+// terminal, and the log is what a bug report needs (the run before is in booside-runtime.1.log)
 void log_to_file(const Paths& paths)
 {
 	std::string log = game_log(paths);
@@ -174,7 +174,7 @@ GameStart prepare_game(const Paths& paths, int program, bool after_switch)
 	{
 		g.host = dlopen(lib.c_str(), RTLD_NOW | RTLD_GLOBAL);
 		if (!g.host)
-			std::fprintf(stderr, "launcher: %s; starting hotel-luigi-runtime instead\n", dlerror());
+			std::fprintf(stderr, "launcher: %s; starting booside-runtime instead\n", dlerror());
 	}
 	g.in_process = g.host && dlsym(g.host, "hl_host_main") && dlsym(g.host, "plat_exit_hook");
 	return g;
@@ -187,7 +187,7 @@ void run_in_process(GameStart&, const Paths&, SDL_Window*, bool) { std::abort();
 int run_child(const Paths& paths, SDL_Window* window, int program)
 {
 	SDL_HideWindow(window);
-	// its output goes to build/run/hotel-luigi-runtime.log: this program has no console to show it in
+	// its output goes to build/run/booside-runtime.log: this program has no console to show it in
 	ChildProcess game;
 	int code = -1;
 	keep_old_logs(game_log(paths));
@@ -219,7 +219,7 @@ void run_in_process(GameStart& start, const Paths& paths, SDL_Window* window, bo
 	g_envp.push_back(nullptr);
 	*exit_hook = on_game_exit;
 	SDL_SetPointerProperty(SDL_GetGlobalProperties(), "hotelluigi.window", window);
-	std::string exe = program_build(paths, start.program) + "/hotel-luigi-runtime", elf = main_elf(paths, start.program);
+	std::string exe = program_build(paths, start.program) + "/booside-runtime", elf = main_elf(paths, start.program);
 	char* argv[] = {exe.data(), elf.data(), nullptr};
 	log_to_file(paths);
 	int code = host_main(2, argv);
@@ -231,7 +231,7 @@ void run_in_process(GameStart& start, const Paths& paths, SDL_Window* window, bo
 int run_child(const Paths& paths, SDL_Window* window, int program)
 {
 	SDL_HideWindow(window);
-	std::string exe = program_build(paths, program) + "/hotel-luigi-runtime", elf = main_elf(paths, program);
+	std::string exe = program_build(paths, program) + "/booside-runtime", elf = main_elf(paths, program);
 	std::fflush(nullptr);                      // the child must not write the launcher's pending output again
 	pid_t pid = fork();
 	if (pid == 0)

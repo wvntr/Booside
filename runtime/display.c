@@ -403,7 +403,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     if (m == WM_KEYDOWN && w == VK_ESCAPE && g_mouse_grab && !fills_monitor(h)) { g_mouse_grab = 0; mouse_update(h); }
     if (m == WM_APP + 7 || m == WM_ACTIVATE || m == WM_SIZE || m == WM_MOVE) { mouse_update(h); if (m == WM_APP + 7) return 0; }
-    if (m == WM_SETCURSOR && g_mouse_want && g_mouse_grab && LOWORD(l) == HTCLIENT && GetForegroundWindow() == h) { SetCursor(NULL); return TRUE; }
+    if (m == WM_SETCURSOR && g_mouse_want && g_mouse_grab && LOWORD(l) == HTCLIENT && GetForegroundWindow() == h) { SetCursor(LoadCursor(NULL, IDC_CROSS)); return TRUE; }      /* seen: Luigi aims at it */
     if (m == WM_CLOSE) {                             /* the exit request: nn::oe decides (nnmisc.c oe_exit_request) whether the game ends now or after its exit-request handling section */
         mouse_release();
         printf("\nwindow closed by the user after %lld frames\n", (long long)g_frames);
@@ -419,6 +419,17 @@ static char g_title[96];
 const char *display_title_note = "";               /* [hotelluigi] shown after the title's frame rate (nvn_vk_rt.c: what the F6 key switched) */
 
 #ifdef _WIN32
+/* the cursor over the held picture in clip coordinates (-1..1, y up), for the cursor aim; 0 = not held. The picture fills
+ * the client area */
+int display_cursor_ndc(float *x, float *y) {
+    POINT p;
+    RECT r;
+    if (!g_mouse_grab || GetForegroundWindow() != g_hwnd || !GetCursorPos(&p) || !ScreenToClient(g_hwnd, &p)
+        || !GetClientRect(g_hwnd, &r) || !r.right || !r.bottom) return 0;
+    *x = 2.0f * p.x / r.right - 1.0f;
+    *y = 1.0f - 2.0f * p.y / r.bottom;
+    return 1;
+}
 static DWORD WINAPI window_thread(LPVOID arg) {
     (void)arg;
     WNDCLASSA wc;
@@ -452,13 +463,13 @@ static DWORD WINAPI window_thread(LPVOID arg) {
     adjust_rect(&r, style, dpi_of(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), 0));      /* the frame at the monitor's real scaling */
     printf("display: window %s, client %dx%d (graphics.ini; the screen's scaling %u %%%s)\n", go->window_mode == 2 ? "fullscreen (borderless, topmost)" : go->window_mode ? "borderless" : "windowed", cw, ch,
            dpi * 100 / 96, go->window_mode ? ": the monitor's real pixels" : dpi != 96 ? ": graphics.ini's size scaled by it" : "");
-    /* Only the copy a person plays (hotel-luigi-runtime.exe, or HL_SHOW=1) gets a window on screen;
+    /* Only the copy a person plays (booside-runtime.exe, or HL_SHOW=1) gets a window on screen;
      * test copies started under any other name keep theirs off-screen and out of the taskbar, so automated
      * runs do not cover the desktop. HL_TITLE names the window. */
     char exe[MAX_PATH] = "";
     GetModuleFileNameA(NULL, exe, sizeof exe);
     const char *base = strrchr(exe, '\\') ? strrchr(exe, '\\') + 1 : exe, *show = getenv("HL_SHOW");
-    int visible = show ? atoi(show) != 0 : !_stricmp(base, "hotel-luigi-runtime.exe");   /* [Recomps#1] our exe: on screen (HL_SHOW=0 hides) */
+    int visible = show ? atoi(show) != 0 : !_stricmp(base, "booside-runtime.exe");   /* [Recomps#1] our exe: on screen (HL_SHOW=0 hides) */
     snprintf(g_title, sizeof g_title, "%s", getenv("HL_TITLE") ? getenv("HL_TITLE") : "Booside");   /* [witchtime] window title */
     if (visible)
         g_hwnd = CreateWindowExA(go->window_mode == 2 ? WS_EX_TOPMOST : 0, wc.lpszClassName, g_title, style | WS_VISIBLE, px, py, r.right - r.left,

@@ -4,7 +4,7 @@
  * handler stores the interrupted PC and a short host call chain (backtrace(); it ends where unwind tables end, e.g. in
  * lifted code). The file lists per sample: thread id, the thread's guest name or "-", the PCs innermost first; then the
  * presented frame ("@<frame>", last), and the mappings (/proc/self/maps), so `hlbuild lprof` (tools/hlbuild/src/lprof.rs) can turn addresses into function names (the symbol tables of
- * hotel-luigi-runtime and game.so; lifted functions are f_<guest address>). Included by boot.c (Linux only), like prof15.c. */
+ * booside-runtime and game.so; lifted functions are f_<guest address>). Included by boot.c (Linux only), like prof15.c. */
 #include <execinfo.h>
 #include <signal.h>
 #include <sys/syscall.h>

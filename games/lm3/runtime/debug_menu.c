@@ -296,6 +296,37 @@ void lm3_debug_boot(void) {
     printf("lm3dbg: LM3_DEBUG: the game starts in its debug level menu\n");
 }
 /* at player 1's pad read (its buttons), once a frame or more, on the game's main thread; 1 = the game gets an idle pad */
+/* Mouse aim: while ZL or ZR is held (the Poltergust), Luigi's heading is the direction from him to the floor point under
+ * the cursor, so it follows the screen whichever way he faces. The heading is the game's own: a u16 turn (0x10000 = 360
+ * degrees from +X, Z up) at +0x98 / +0x9a of the controller at cogLuigi +0x88; its matrix and the suction follow it.
+ * shortcut: the floor plane is AIM_HEIGHT above his feet and pitch stays on the game's controls; a ray against the
+ * scene would be needed to aim at things above or below */
+#define AIM_HEIGHT 1.0f
+typedef struct { float m[64]; } GameCam;                                   /* game_shim_eh.c h_cam_update */
+__declspec(dllimport) extern GameCam game_cam_ring[16];
+__declspec(dllimport) extern volatile uint64_t game_cam_seq;
+int display_cursor_ndc(float *x, float *y);                                /* display.c */
+int nnhid_pad_in_use(void);                                                /* nnhid.c */
+void lm3_mouse_aim(Ctx *c, uint64_t buttons) {
+    float nx, ny;
+    if (!(buttons & (3u << 8)) || nnhid_pad_in_use() || !game_cam_seq || !display_cursor_ndc(&nx, &ny)) return;      /* ZL, ZR */
+    uint64_t handle = r64(G(0x1bd2cd8));
+    if (!handle || top_state() != r64(G(0x1c69280))) return;               /* GameplayState */
+    uint64_t o = object_at((uint32_t)gcall(c, G(0x356e90), &handle, 1) & 0x1ffff);
+    uint64_t cog = o ? component(o, hash33("cogLuigi")) : 0, ctl = r64(cog ? cog + 0x88 : 0), m = o ? r64(o + 0x58) : 0;
+    if (!ctl || !m) return;
+    const float *vp = game_cam_ring[game_cam_seq & 15u].m + 32, *pos = (const float *)(uintptr_t)(m + 0x30);
+    float z = pos[2] + AIM_HEIGHT, a[4], b[4];
+    for (int j = 0; j < 4; j++) { a[j] = vp[j] - nx * vp[12 + j]; b[j] = vp[4 + j] - ny * vp[12 + j]; }
+    float det = a[0] * b[1] - a[1] * b[0], ca = -(a[2] * z + a[3]), cb = -(b[2] * z + b[3]);
+    if (fabsf(det) < 1e-6f) return;
+    float x = (ca * b[1] - a[1] * cb) / det, y = (a[0] * cb - ca * b[0]) / det;
+    if (vp[12] * x + vp[13] * y + vp[14] * z + vp[15] <= 0.0f) return;      /* above the horizon: behind the camera */
+    uint16_t turn = (uint16_t)(int32_t)(atan2f(y - pos[1], x - pos[0]) * (65536.0f / 6.2831853f));
+    *(uint16_t *)(uintptr_t)(ctl + 0x98) = turn;
+    *(uint16_t *)(uintptr_t)(ctl + 0x9a) = turn;
+}
+
 int lm3_debug_tick(Ctx *c, uint64_t pad) {
     static unsigned t;
     if (!(t++ & 7)) commands(c);
