@@ -39,3 +39,4 @@
 /LICENSE-NVIDIA-RTX-SDKS.txt
 /LICENSE-AMD-FSR-SDK.md
 /.*.download
+/tools/hlbuild/build-cpp/
