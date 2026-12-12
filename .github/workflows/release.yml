@@ -46,7 +46,7 @@ env:
   # games/lm3/{runtime,lifter} stay whole: the prebuilt runtime is used only while they hash as built (hlbuild link.rs).
   # Removed here and not by export-ignore, which would take them out of GitHub's source archives too.
   TRIM: >-
-    .github .claude .mcp.json .gitattributes .gitignore docs scripts tests tools games/lm3/hlbuild
+    .github .claude .gitattributes .gitignore docs scripts tests tools games/lm3/hlbuild
     launcher/src launcher/CMakeLists.txt launcher/macos launcher/win32 launcher/linux launcher/README.md lifter/README.md
   SDL_TAG: release-3.4.18
   FFMPEG_TAG: n7.1.5
