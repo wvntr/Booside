@@ -1069,6 +1069,10 @@ std::string Fn::simd(uint32_t w) {
     un("simd-shift");
 }
 
+std::optional<std::pair<uint64_t, uint64_t>> decode_bitmasks_opt(uint32_t n, uint32_t imms, uint32_t immr, uint32_t datasize) {
+    try { return decode_bitmasks(n, imms, immr, datasize); } catch (const Unimpl&) { return std::nullopt; }
+}
+
 // ---------------------------------------------------------------- drivers
 std::pair<Lines, Bad> lift_pcs(const Image& im, CallEnv& env, Fn& f, const std::vector<int64_t>& pcs, const OnUnimpl& on_unimpl) {
     Lines lines;

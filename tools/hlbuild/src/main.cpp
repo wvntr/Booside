@@ -1,11 +1,19 @@
 // hlbuild: from your own dump to a runnable build. Commands are ported one by one from the Rust tool.
 #include <algorithm>
 #include "layout.h"
+#include "eh.h"
+#include "game.h"
 #include "nso.h"
 #include "pchtxt.h"
 #include "util.h"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
+#include <iostream>
+#include <sstream>
 
 using namespace hl;
 
@@ -83,6 +91,24 @@ static int run(std::vector<std::string> args) {
         return 0;
     }
     if (cmd == "mods-tree" || cmd == "mods-apply") return mods_command(args);
+    if (cmd == "lift-words") {
+        // lines "<word hex> <pc hex> <entry hex> <end hex>" on stdin -> one statement per line
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            std::istringstream is(line);
+            unsigned long long f[4];
+            for (auto& v : f) if (!(is >> std::hex >> v)) die("lift-words: four hex numbers a line");
+            auto [s, br] = lifter::lift_word((uint32_t)f[0], (int64_t)f[1], (int64_t)f[2], (int64_t)f[3]);
+            std::cout << (br ? "BR " : "") << s << "\n";
+        }
+        return 0;
+    }
+    if (cmd == "lift" && args.size() >= 3) {
+        lifter::Image im = lifter::Image::main(read_file(args[1]));
+        if (std::find(args.begin(), args.end(), "--no-patches") == args.end()) game::patches(im);
+        lifter::eh::lift_main(im, args[2], [](const std::string& l) { std::puts(l.c_str()); });
+        return 0;
+    }
     if (cmd == "sha256" && args.size() == 2) {
         std::puts(sha256_file(args[1]).c_str());
         return 0;
@@ -91,6 +117,9 @@ static int run(std::vector<std::string> args) {
 }
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY); // lines end in \n alone, as the logs and the goldens have them
+#endif
     try {
         return run(std::vector<std::string>(argv + 1, argv + argc));
     } catch (const std::exception& e) {

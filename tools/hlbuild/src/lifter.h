@@ -28,6 +28,7 @@ struct Image {
     uint32_t raw_word(int64_t addr) const; // the word in the file, without patches
     int64_t text_end() const { return base + text_size; }
     int64_t orig_text_end() const { return base + orig_text_size; }
+    std::optional<size_t> read_only(int64_t addr, int64_t len) const; // the file offset of [addr, addr + len) when a read-only PT_LOAD holds all of it
     struct Sym { uint32_t name_off; uint8_t info; uint16_t shndx; uint64_t value; };
     Sym sym(int64_t i) const;  // dynamic symbol i
     std::string sym_name(uint32_t name_off) const;
@@ -38,6 +39,9 @@ struct Image {
 
 // .text size (the first PT_LOAD) and the DYNAMIC tags (first value of each tag).
 std::pair<int64_t, std::unordered_map<int64_t, uint64_t>> layout(const Bytes& img);
+
+// the (wmask, tmask) of a bitmask immediate, or none when the encoding is not one
+std::optional<std::pair<uint64_t, uint64_t>> decode_bitmasks_opt(uint32_t n, uint32_t imms, uint32_t immr, uint32_t datasize);
 
 // The next function start after entry, capped at text_end (Env.extent).
 int64_t extent(const std::vector<int64_t>& starts, int64_t entry, int64_t text_end);
