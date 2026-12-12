@@ -8,6 +8,8 @@
 #include "nso.h"
 #include "nvn_procs.h"
 #include "pchtxt.h"
+#include "runtimes.h"
+#include "setup.h"
 #include "tables.h"
 #include "util.h"
 #ifdef _WIN32
@@ -118,6 +120,8 @@ static int run(std::vector<std::string> args) {
         compile::run_step(repo, clang, t, jobs, [](Command&) {}, [](const std::string& l) { std::puts(l.c_str()); });
         return 0;
     }
+    if (cmd == "setup") return setup::main(std::vector<std::string>(args.begin() + 1, args.end()));
+    if (cmd == "runtimes") return runtimes::main(repo_root(args), std::vector<std::string>(args.begin() + 1, args.end()));
     if (cmd == "link") {
         // the link step on its own (developers): build/game.so, and the runtime when not prebuilt
         fs::path repo = repo_root(args);
