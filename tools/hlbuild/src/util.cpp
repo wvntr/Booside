@@ -1,5 +1,6 @@
 #include "util.h"
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -34,14 +35,15 @@ std::string py_repr(double v) {
     if (std::isnan(v)) return "nan";
     if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
     if (v == 0.0) return std::signbit(v) ? "-0.0" : "0.0";
-    // shortest round-trip digits: the smallest precision that reads back as v
+    // shortest round-trip digits (the closest of the shortest, as Rust's {:e} and Python's repr write them)
     char e[64];
-    int prec = 0;
-    for (; prec < 17; prec++) {
-        std::snprintf(e, sizeof e, "%.*e", prec, v);
-        if (std::strtod(e, nullptr) == v) break;
+    {
+        auto r = std::to_chars(e, e + sizeof e - 1, v, std::chars_format::scientific);
+        *r.ptr = 0;
+        int digits = 0;
+        for (char* c = e; c < r.ptr && *c != 'e'; c++) if (*c >= '0' && *c <= '9') digits++;
+        if (digits >= 17) std::snprintf(e, sizeof e, "%.16e", v); // 17 digits: no shorter form, so the correctly rounded one
     }
-    if (prec >= 16) std::snprintf(e, sizeof e, "%.16e", v); // 17 digits: the correctly rounded one, as Python writes it
     std::string s(e);
     auto p = s.find('e');
     std::string mant = s.substr(0, p);
