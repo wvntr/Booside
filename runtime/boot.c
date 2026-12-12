@@ -180,11 +180,6 @@ static DWORD WINAPI profiler(LPVOID arg) {
     return 0;
 }
 
-#ifdef __linux__
-#include "lprof.c"        /* [witchtime] HL_LPROF: Linux sampling profiler of every thread (test only); included like prof15.c */
-#endif
-#include "prof15.c"       /* HL_PROF15: sampling profiler of every busy thread (test only). Included here, like nvn_vk.c includes its parts, so that
-                           * every link that has boot.c has it (build.py's source list is not changed): do NOT name prof15.c as a source of its own. */
 
 static size_t main_stack_size_from_npdm(void) {
     const char *ov = getenv("HL_MAIN_STACK");
@@ -341,12 +336,12 @@ static int b3_main(int argc, char **argv) {
     register_unwind_imports();               /* installs the unwinder the C++ runtime calls on a throw */
     { void register_r2_imports(void); register_r2_imports(); }   /* [Recomps#1] R2: our SDK 3.6.0 imports (r2_imports.c); register_sdk2 below only fills gaps */
     { void register_b3_imports(void); register_b3_imports(); }   /* [witchtime] Bayonetta 3's SDK 13.3.2 imports (b3_imports.c) */
-    { void register_lm3_imports(void); register_lm3_imports(); }   /* Luigi's Mansion 3's SDK 7.3.2 imports (games/lm3/runtime/lm3_imports.c) */
+    { void register_lm3_imports(void); register_lm3_imports(); }   /* Luigi's Mansion 3's SDK 7.3.2 imports (lm3/runtime/lm3_imports.c) */
     { void program_switch_take(void); program_switch_take(); }   /* [witchtime] a launch parameter left by the other program (issue 115) */
     register_sdk2_imports();                 /* SDK families (lifted sdk.elf code + offline service answers): fills only; after the C runtime because its self-test needs every handler */
     { void audit_startup(void); audit_startup(); }   /* hostrt.c: fake audit / HL_STRICT (plan\FAKE_AUDIT.md) */
     display_init();
-    { void lm3_image_options(void); lm3_image_options(); }      /* [lm3] frame_rate / aspect_ratio constants of main (games/lm3/runtime/lm3_imports.c); after the window: aspect_ratio = auto */
+    { void lm3_image_options(void); lm3_image_options(); }      /* [lm3] frame_rate / aspect_ratio constants of main (lm3/runtime/lm3_imports.c); after the window: aspect_ratio = auto */
     int seconds = argc > 2 ? atoi(argv[2]) : 0;      /* no number = no time limit (a player's launch); tests pass theirs */
 #ifdef __APPLE__
     /* [witchtime] macOS: this thread, the program's first, is the only one the window's events can be read on: it reads
@@ -357,10 +352,6 @@ static int b3_main(int argc, char **argv) {
     /* the lifted code uses the host stack for every guest call: give it plenty */
     HANDLE t = CreateThread(NULL, (SIZE_T)1 << 30, guest_main, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (getenv("HL_PROF")) { g_prof_target = t; CloseHandle(CreateThread(NULL, 0, profiler, NULL, 0, NULL)); }
-    { void prof15_start(void); prof15_start(); }
-#ifdef __linux__
-    lprof_start();
-#endif         /* prof15.c: HL_PROF15, every busy thread (test only; nothing without the variable) */
     DWORD wr = WaitForSingleObject(t, seconds > 0 ? (DWORD)seconds * 1000 : INFINITE);
     {   unsigned nvn_gl_held_ms(void);                   /* nvn_gl.c: time the presents were held for shader preparation is not run time */
         for (unsigned done = 0, h; wr == WAIT_TIMEOUT && (h = nvn_gl_held_ms()) > done + 50; done = h) wr = WaitForSingleObject(t, h - done);
@@ -440,7 +431,7 @@ static int b3_main(int argc, char **argv) {
 
 int main(int argc, char **argv) { return b3_main(argc, argv); }
 
-/* [witchtime] the same entry in libhotelluigi.so (tools/hlbuild/src/link.rs, Linux): the Hotel Luigi launcher (launcher/) loads it
+/* [witchtime] the same entry in libhotelluigi.so (dump2native/src/link.rs, Linux): the Hotel Luigi launcher (launcher/) loads it
  * and calls this to run the game in its own process and window (display.c takes the launcher's window) */
 int hl_host_main(int argc, char **argv) {
     __argc = argc; __argv = argv;     /* the process's own are the launcher's: sdk.elf is found next to main.elf (sdklift_rt.c, nvn_vk_store.c) */

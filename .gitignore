@@ -11,15 +11,10 @@
 /notes/
 /config/*.bak
 /runtime/obj_host/
-# left in older checkouts by the Python tools (gone since #110): the first is made from the dump, so never commit it
-/lifter/eh_main_tables.json
-**/__pycache__/
 # runtime/gen/: written by hlbuild tables from the dump
 /runtime/gen/
 *.elf
 *.nso
-!/tools/hlbuild/testdata/fake_main/main.nso
-!/tools/hlbuild/testdata/fake_main/sdk.nso
 *.nca
 *.nsp
 *.xci
@@ -39,4 +34,5 @@
 /LICENSE-NVIDIA-RTX-SDKS.txt
 /LICENSE-AMD-FSR-SDK.md
 /.*.download
-/tools/hlbuild/build-cpp/
+/dump2native/build-cpp*/
+/dump2native/target/

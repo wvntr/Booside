@@ -799,7 +799,7 @@ static void draw_prep(int W, int H) {
     rect(bx, by, bw * (g_prep.pct < 0 ? 0 : g_prep.pct > 100 ? 100 : g_prep.pct) / 100, bh, C_ON0, 1);
     frame(bx, by, bw, bh, bt, C_EDGE_ON);
 }
-/* [lm3] A list shown over the running game (kind 2), for a game's debug menu (games/lm3/runtime/debug_menu.c): a title, the
+/* [lm3] A list shown over the running game (kind 2), for a game's debug menu (lm3/runtime/debug_menu.c): a title, the
  * rows around the chosen one, a hint line. Opaque, at the top left; the game is not held and takes its own input.
  * n < 0 hides it. Drawn again only when what it shows changed. */
 #define DBG_ROWS 18

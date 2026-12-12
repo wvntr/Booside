@@ -44,8 +44,8 @@ bool file_exists(const std::string& path);
 bool writable(const std::string& dir);
 // where a program keeps its files for this user: ~/.local/share/hotel-luigi, %LOCALAPPDATA%/hotel-luigi, ...
 std::string user_data_dir();
-// The build tool and the arguments before a command's own: hlbuild (tools/hlbuild; the release ships it in build/).
+// The build tool and the arguments before a command's own: hlbuild (dump2native; the release ships it in build/).
 // Empty in a checkout where it was never built: NO_BUILD_TOOL is what to tell the player. command: "setup", "mods-tree"...
 std::vector<std::string> build_command(const std::string& repo, const std::string& command);
-#define NO_BUILD_TOOL "The build tool is not built. In this folder, run: cargo build --release --manifest-path tools/hlbuild/Cargo.toml"
+#define NO_BUILD_TOOL "The build tool is not built. In this folder, run: cmake -S dump2native -B dump2native/build-cpp && cmake --build dump2native/build-cpp"
 std::string run_capture(const std::vector<std::string>& argv, const std::string& cwd, int* exit_code);

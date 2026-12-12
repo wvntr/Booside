@@ -1679,7 +1679,7 @@ static RtRoom g_rt_room[RT_ROOMS]; static int g_rt_nroom = -1, g_rt_own;
 /* The light editor: F7 while the game runs shows the hand-placed lights of the room in view at the top left, and the numpad moves and
  * tunes the chosen one there and then (they show only with HL_RT_BAKE=0, as ever). F7 again writes the file (rt_rooms_save).
  * pcmenu.c reads the keys on the pad's thread, in this order (pcmenu_rt_edit: those held).
- * shortcut: the F2 debug list (games/lm3/runtime/debug_menu.c) and this share the one panel; the last to draw wins. */
+ * shortcut: the F2 debug list (lm3/runtime/debug_menu.c) and this share the one panel; the last to draw wins. */
 enum { RTE_F7, RTE_FWD, RTE_BACK, RTE_LEFT, RTE_RIGHT, RTE_UP, RTE_DOWN, RTE_BRIGHT, RTE_DIM, RTE_FAR, RTE_NEAR, RTE_NEW, RTE_DEL, RTE_NEXT, RTE_SPOT, RTE_COLOUR, RTE_WIDE, RTE_NARROW };
 extern volatile LONG pcmenu_rt_edit;
 void pcmenu_debug_list(const char *title, const char *const *rows, int n, int sel, const char *foot);      /* pcmenu.c */

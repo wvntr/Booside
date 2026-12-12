@@ -8802,7 +8802,7 @@ static int frstat_cmp(const void *a, const void *b) { float x = *(const float *)
 /* Session 9: battle frames only (dispatches and more than 120 draws: the fight and the result screen's fighters); the first 30 are left out (their buffers were recorded
  * while the stage was still being set up). GPU ms = sum of the spans of the frame's command buffers (HL_VK_GPUTIME=1). */
 /* [witchtime] TEST ONLY: HL_GPUTIMES=<file> (with HL_VK_GPUTIME=1): at exit a line per frame "<frame> <GPU ms>" (the spans of the
- * frame's command buffers), for hlbuild perf-bench (tools/hlbuild/src/perf_bench.rs) */
+ * frame's command buffers), for hlbuild perf-bench (dump2native/src/perf_bench.rs) */
 static void gputimes_dump(void) {
     const char *e = getenv("HL_GPUTIMES");
     if (!e || g_ts_on <= 0) return;

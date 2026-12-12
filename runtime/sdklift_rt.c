@@ -1,4 +1,4 @@
-/* Loader and glue for the code lifted out of the real SDK module (sdklift_gen.c, made by tools/hlbuild/src/sdklift.rs).
+/* Loader and glue for the code lifted out of the real SDK module (sdklift_gen.c, made by dump2native/src/sdklift.rs).
  *
  * The SDK image (binaries\13.0.4\sdk.elf, the user's own dump converted with nso2elf) is mapped at
  * SDK_BASE with its three PT_LOAD segments and relocated like the game image, so the lifted functions

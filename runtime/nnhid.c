@@ -557,7 +557,7 @@ static void fight_shot_poll(int ticks) {
     if (ff >= list[next]) { printf("shot: fight frame %lld reached at poll %lld (wanted %d): the next queued present is saved\n", ff, (long long)g_seq_polls, list[next]); fflush(stdout); nvn_front_shot_fight(list[next]); next++; }
 }
 /* The mouse is no stick: with controllers.ini [keyboard] mouse_camera the cursor is held in the game window and Luigi
- * aims at it (games/lm3/runtime/debug_menu.c lm3_mouse_aim). */
+ * aims at it (lm3/runtime/debug_menu.c lm3_mouse_aim). */
 int nnpad_mouse_cfg(float *sens, int *invert);          /* nnpad_sdl.c */
 int prompts_in_play(void);                             /* the game's prompts.c: no menu is open, the buttons stay as the game has them */
 void display_mouse_want(int on);                       /* display.c */

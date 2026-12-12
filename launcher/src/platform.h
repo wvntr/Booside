@@ -19,7 +19,7 @@
 #else
 #define HL_EXE ""
 #endif
-// the files the build makes in build/ (tools/hlbuild/src/target.rs)
+// the files the build makes in build/ (dump2native/src/target.cpp)
 #define BUILT_VERSION "built_version"    // in build/: the launcher release that last finished a build
 inline const char* const GAME_EXE = "booside-runtime" HL_EXE;
 #ifdef _WIN32

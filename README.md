@@ -68,22 +68,20 @@ If you have an `.xci` / `.nsp` instead, run this once to build from it:
 
 | Path | Description |
 |---|---|
-| [`tools/hlbuild/`](tools/hlbuild) | Build tools (unpacks, checks, translates, compiles and links) |
-| [`runtime/`](runtime) | The native thingies |
-| [`games/lm3/`](games/lm3) | Game-related stuff |
-| [`launcher/`](launcher) | Launcher and Libs |
-| [`config/`](config) | Default Settings |
-| [`tests/`](tests) | Tests, they're garbage if you just want to play. |
+| [`launcher/`](launcher) | The launcher (`booside.exe`) |
+| [`runtime/`](runtime) | Runs the translated game on PC: graphics, audio, input, menus |
+| [`lm3/`](lm3) | Code and lists made for Luigi's Mansion 3 only |
+| [`dump2native/`](dump2native) | `hlbuild`: unpacks, checks, translates, compiles and links your dump |
+| [`config/`](config) | Default settings |
+| [`scripts/ghidra/`](scripts/ghidra) | Ghidra scripts for reverse engineering |
 
-Build tool tests:
+Building the build tool:
 
 ```powershell
-cmake -S tools/hlbuild -B tools/hlbuild/build-cpp -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
-cmake --build tools/hlbuild/build-cpp
-ctest --test-dir tools/hlbuild/build-cpp --output-on-failure
+cmake -S dump2native -B dump2native/build-cpp -G Ninja
+cmake --build dump2native/build-cpp
 ```
 
-The manual test list is in [docs/TESTING.md](docs/TESTING.md).
 ---
 
 ## Credits and license

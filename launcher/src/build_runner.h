@@ -10,7 +10,7 @@
 
 class BuildRunner {
 public:
-	// the build's steps, in order (tools/hlbuild/src/setup.rs STEPS)
+	// the build's steps, in order (dump2native/src/setup.cpp STEPS)
 	static const std::vector<std::string>& steps();
 
 	// false when it could not start; build_command() is empty when hlbuild was never built (NO_BUILD_TOOL)
@@ -29,7 +29,7 @@ public:
 	std::map<std::string, std::string> took;   // and how long each took, as the build says it
 	std::string failed;                  // the step that failed
 	std::vector<std::string> lines;      // the output, without the step lines
-	bool runtimes_failed = false;        // the DLSS / FSR 4 download failed and the build went on (setup.rs "runtimes: not downloaded")
+	bool runtimes_failed = false;        // the DLSS / FSR 4 download failed and the build went on (setup.cpp "runtimes: not downloaded")
 	int compiled = 0, to_compile = 0;    // the compile step's progress ([n/total] in build/logs/compile.log), or which archive `textures` is at
 	double started_at = 0;
 

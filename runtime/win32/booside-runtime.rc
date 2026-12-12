@@ -1,2 +1,2 @@
-/* booside-runtime.exe: its manifest (tools/hlbuild/src/link.rs) */
+/* booside-runtime.exe: its manifest (dump2native/src/link.rs) */
 1 24 "utf8.manifest"

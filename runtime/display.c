@@ -26,7 +26,7 @@ void os_signal_event(uint64_t key);
 static HWND g_hwnd;
 static volatile LONG g_ready;
 static volatile LONG64 g_frames;
-volatile LONG64 g_prof15_frame;                       /* presented frames, read by prof15.c (HL_PROF15, test only; included by boot.c) */
+volatile LONG64 g_frames_shown;                       /* presented frames */
 void nvn_gl_start(void *hwnd);                        /* nvn_gl.c */
 void nvn_gl_report(FILE *out);
 static uint64_t g_vsync_event;
@@ -1117,7 +1117,7 @@ static void frame_queued(void) {
         static int every = -1;
         if (every < 0) { const char *e = getenv("HL_FRAMELOG"); every = e ? atoi(e) : 0; }
         if (every > 0 && n % every == 0) printf("frame-mark: %lld%c", (long long)n, 10);
-        g_prof15_frame = n;                                                              /* prof15.c (HL_PROF15, test only): presented frames, to turn CPU time into ms per frame */
+        g_frames_shown = n;
     }
     if ((now.QuadPart - second_start.QuadPart) >= g_freq.QuadPart) {
         char title[160];
@@ -1416,7 +1416,7 @@ void display_present_done(int fight) {
             if (ll < 0) ll = getenv("HL_LATELOG") && atoi(getenv("HL_LATELOG"));
             if (fight && ms >= 100.0) n_long++;
             if (ll && fight && (refs != 2 || ms >= 100.0))
-                printf("display-late: the frame shown before presented frame %lld was on screen for %lld refreshes; %.1f ms between the two presents%s\n", (long long)g_prof15_frame, (long long)refs, ms,
+                printf("display-late: the frame shown before presented frame %lld was on screen for %lld refreshes; %.1f ms between the two presents%s\n", (long long)g_frames_shown, (long long)refs, ms,
                        ms >= 100.0 ? " (100 ms or more: NOT counted in the display-timing lines)" : "");
         }
         if (ms < 100.0) for (int i = 0; i <= (fight ? 1 : 0); i++) {

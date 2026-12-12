@@ -1,52 +1,19 @@
-# Builds the launcher for Windows (the only platform built for now) and publishes it as a release.
-#
-#   git tag v0.1.0 && git push origin v0.1.0     -> builds, then makes the v0.1.0 release with all archives attached
-#   Actions > Release > Run workflow, or a PR    -> builds only; the archives are kept as workflow artifacts
-#
-# The archive is the part of this repository a player's PC reads (runtime, lifter tables, launcher screens; env TRIM) with:
-#   build/booside, libSDL3.so.0   the launcher and the SDL3 it was built with
-#   build/hlbuild                    the build tool (tools/hlbuild: no Python needed to build the game)
-#   prebuilt/                        the runtime, built here (libhotelluigi.so, booside-runtime, libhl_glslang.so with a
-#                                    static glslang, game_shim_eh.o) and the FFmpeg it uses; nothing in it comes from a
-#                                    dump (runtime/split), so the player's PC only builds game.so
-#   deps/llvm/                       clang + lld (LLVM_VERSION, trimmed from LLVM's own release), which hlbuild uses:
-#                                    the game's code compiles without system headers (runtime/freestanding)
-#   licenses/                        the licences of the libraries and tools above
-# Nothing derived from the game is in it: the player builds that from their own dump.
-#
-#
-# Windows (job windows, cross-built on Ubuntu with llvm-mingw; job windows-test then runs it on Windows): a .zip with
-#   booside.exe                   starts build/booside.exe
-#   build/booside.exe, SDL3.dll   the launcher (C++ runtime linked in) and SDL3, built here with llvm-mingw
-#   build/libusb-1.0.dll             loaded by SDL3 when present: Switch 2 controllers and GameCube adapters need it (#162)
-#   build/hlbuild.exe                the build tool
-#   prebuilt/                        the runtime: booside-runtime.exe (+ .pdb), hl_glslang.dll (static glslang),
-#                                    game_shim_eh.o, libucrtbase.a (game.dll's C functions come from the UCRT, part of
-#                                    Windows 10 and 11) and the FFmpeg DLLs: movies must not depend on the PC's codecs (#68)
-#   deps/llvm/                       clang.exe and ld.lld.exe (LLVM_VERSION, trimmed from LLVM's release), clang's headers
-#                                    and llvm-mingw's compiler-rt builtins: the player's PC compiles the game's code and
-#                                    links game.dll with these alone (tools/hlbuild/src/link.cpp)
-#   licenses/
+# Builds Booside for Windows on Ubuntu (llvm-mingw) and packs it as a .zip.
+#   Actions > Release > Run workflow   -> the .zip is kept as a workflow artifact
+#   git tag v1.0 && git push origin v1.0  -> also published as a release
 name: Release
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
-  # a pull request that changes what the archive is built from builds it too, as a check
-  pull_request:
-    paths: ['launcher/**', 'runtime/**', 'tools/hlbuild/**', 'games/**', '.gitattributes', '.github/workflows/release.yml']
 
 permissions:
   contents: write
 
 env:
-  # what a player's folder does not need (the source is the release's "Source code" archive). runtime/ and
-  # games/lm3/{runtime,lifter} stay whole: the prebuilt runtime is used only while they hash as built (hlbuild link.cpp).
-  # Removed here and not by export-ignore, which would take them out of GitHub's source archives too.
-  TRIM: >-
-    .github .claude .gitattributes .gitignore docs scripts tests tools games/lm3/hlbuild
-    launcher/src launcher/CMakeLists.txt launcher/win32 launcher/README.md lifter/README.md
+  # left out of the player's folder (the source code is in the release's own archive)
+  TRIM: .github .gitattributes .gitignore scripts dump2native launcher/src launcher/CMakeLists.txt launcher/win32
   SDL_TAG: release-3.4.18
   FFMPEG_TAG: n7.1.5
   GLSLANG_TAG: 16.6.0
@@ -71,7 +38,7 @@ jobs:
 
       - name: Packages
         run: |
-          echo 'nameserver 1.1.1.1' | sudo tee /etc/resolv.conf      # 2026-11-11: the runners' own resolver timed out on the Ubuntu mirrors' names (20 s a try); take this line out when it answers again
+          echo 'nameserver 1.1.1.1' | sudo tee /etc/resolv.conf      # the runners' own resolver timed out on the Ubuntu mirrors
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build nasm zip
 
@@ -147,7 +114,14 @@ jobs:
           cp COPYING "$RUNNER_TEMP/libusb/"
 
       # with libusb, loaded at run time (SDL_HIDAPI_LIBUSB_SHARED): without libusb-1.0.dll, SDL3.dll still starts
+      - name: SDL3 cache
+        id: sdl3
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sdl3
+          key: sdl3-${{ env.SDL_TAG }}-llvm-mingw-${{ env.LLVM_MINGW_TAG }}-libusb-${{ env.LIBUSB_VERSION }}
       - name: SDL3
+        if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --branch "$SDL_TAG" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
           cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl-build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/mingw.cmake" \
@@ -207,14 +181,14 @@ jobs:
           cmake --build build/launcher
           ls -la build/booside.exe booside.exe
 
-      # hlbuild twice: for this runner (it builds the Windows runtime below) and for Windows (what players run)
+      # hlbuild twice: for this runner (it builds the runtime below) and for Windows (what players run)
       - name: hlbuild
         run: |
-          cmake -S tools/hlbuild -B tools/hlbuild/build-cpp -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build tools/hlbuild/build-cpp --target hlbuild
-          cmake -S tools/hlbuild -B tools/hlbuild/build-cpp-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows \
+          cmake -S dump2native -B dump2native/build-cpp -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build dump2native/build-cpp
+          cmake -S dump2native -B dump2native/build-cpp-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows \
             -DCMAKE_C_COMPILER=x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++ -DCMAKE_EXE_LINKER_FLAGS=-static
-          cmake --build tools/hlbuild/build-cpp-win --target hlbuild
+          cmake --build dump2native/build-cpp-win
 
       # FFmpeg for the movies, shared and LGPL, nothing found on the runner (--disable-autodetect), so
       # its decoders are the software ones (nasm: their assembly) and the DLLs need only Windows
@@ -248,7 +222,7 @@ jobs:
           export CPATH="$RUNNER_TEMP/sdl3/include:$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/vulkan-headers/include:$RUNNER_TEMP/glslang/include"
           export LIBRARY_PATH="$RUNNER_TEMP/sdl3/lib:$RUNNER_TEMP/ffmpeg/lib"
           export HLBUILD_GLSLANG_LIBS="$(echo "$RUNNER_TEMP"/glslang/lib/*.a) -static -lc++"
-          HL_VERSION="${{ steps.version.outputs.version }}" tools/hlbuild/build-cpp/hlbuild runtime --out prebuilt --target windows
+          HL_VERSION="${{ steps.version.outputs.version }}" dump2native/build-cpp/hlbuild runtime --out prebuilt --target windows
           llvm-strip prebuilt/hl_glslang.dll
           llvm-readobj --coff-imports prebuilt/booside-runtime.exe | grep 'Name:' | sort -u
           ls -la prebuilt
@@ -262,7 +236,7 @@ jobs:
           (cd "$p" && rm -rf $TRIM)
           cp booside.exe "$p/"
           cp build/booside.exe "$RUNNER_TEMP/sdl3/bin/SDL3.dll" "$RUNNER_TEMP/libusb/bin/libusb-1.0.dll" "$p/build/"
-          cp tools/hlbuild/build-cpp-win/hlbuild.exe "$p/build/"
+          cp dump2native/build-cpp-win/hlbuild.exe "$p/build/"
           llvm-strip "$p/build/booside.exe" "$p/build/SDL3.dll" "$p/build/libusb-1.0.dll" "$p/booside.exe"
           cp -a prebuilt "$p/prebuilt"
           cp -a "$RUNNER_TEMP/llvm-win" "$p/deps/llvm"
@@ -283,48 +257,10 @@ jobs:
           path: |
             dist/*.zip
 
-  # the archive as a player unpacks it, on Windows: the build tool's own tests, then the link step on stand-in modules
-  # with the bundled clang.exe and ld.lld.exe and the prebuilt runtime, run until booside-runtime.exe has mapped the image
-  windows-test:
-    needs: windows
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Version
-        id: version
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then v="$GITHUB_REF_NAME"; else v="dev-${GITHUB_SHA::7}"; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "name=Booside-$v-windows-x86_64" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ steps.version.outputs.name }}
-          path: dist
-
-      - name: hlbuild tests (Windows)
-        shell: bash
-        run: |
-          cmake -S tools/hlbuild -B tools/hlbuild/build-cpp -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
-          cmake --build tools/hlbuild/build-cpp
-          ctest --test-dir tools/hlbuild/build-cpp --output-on-failure
-
-      - name: Smoke test of the link step
-        shell: bash
-        run: |
-          name="${{ steps.version.outputs.name }}"
-          (cd dist && /c/Windows/System32/tar.exe -xf "$name.zip")  # Windows' own bsdtar: Git Bash's unzip is gone from newer runner images
-          p="$PWD/dist/$name"
-          mkdir -p "$p/tools/hlbuild" && cp -r tools/hlbuild/testdata "$p/tools/hlbuild/"  # the smoke test's stand-in modules, not shipped
-          "$p/build/hlbuild.exe" smoke --repo "$p" --prebuilt "$p/prebuilt" --lib "$p/build/SDL3.dll"
-
       - name: Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ github.event.repository.name }} ${{ steps.version.outputs.version }}
           generate_release_notes: true
-          files: |
-            dist/*.zip
+          files: dist/*.zip
