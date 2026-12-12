@@ -2,11 +2,50 @@
 #include <algorithm>
 #include "layout.h"
 #include "nso.h"
+#include "pchtxt.h"
 #include "util.h"
 #include <cstdio>
 #include <cstdlib>
 
 using namespace hl;
+
+[[noreturn]] static void die(const std::string& msg);
+
+// the checkout: --repo <dir>, else the current folder
+static fs::path repo_root(const std::vector<std::string>& args) {
+    for (size_t i = 0; i + 1 < args.size(); i++) if (args[i] == "--repo") return utf8_path(args[i + 1]);
+    return fs::current_path();
+}
+
+// mods-tree <mods folder> [<main NSO>] / mods-apply <mods folder> <main NSO> <in.elf> <out.elf>  [--ini=<mods.ini>]
+static int mods_command(const std::vector<std::string>& args) {
+    fs::path ini = layout::data_root(repo_root(args)) / "config" / "mods.ini";
+    std::vector<std::string> rest;
+    for (size_t i = 0; i < args.size(); i++) {
+        if (args[i].rfind("--ini=", 0) == 0) ini = utf8_path(args[i].substr(6));
+        else if (i > 0 && args[i].rfind("--", 0) != 0 && args[i - 1] != "--repo") rest.push_back(args[i]);
+    }
+    auto settings = pchtxt::read_settings(ini);
+    try {
+        if (args[0] == "mods-tree" && !rest.empty()) {
+            std::optional<fs::path> nso;
+            if (rest.size() > 1) nso = utf8_path(rest[1]);
+            auto lines = pchtxt::tree(utf8_path(rest[0]), nso, settings);
+            for (size_t i = 0; i < lines.size(); i++) std::printf("%s%s", i ? "\n" : "", lines[i].c_str());
+            std::printf("\n");
+        } else if (rest.size() == 4) {
+            auto mods = pchtxt::load_mods(utf8_path(rest[0]), utf8_path(rest[1]), settings);
+            Bytes elf = read_file(rest[2]);
+            size_t n = pchtxt::apply(elf, mods, [](const std::string& l) { std::puts(l.c_str()); });
+            write_file(rest[3], elf);
+            std::printf("%zu bytes patched -> %s\n", n, rest[3].c_str());
+        } else die("usage: see tools/hlbuild/README.md");
+    } catch (const pchtxt::ModError& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 1;
+    }
+    return 0;
+}
 
 [[noreturn]] static void die(const std::string& msg) {
     std::fprintf(stderr, "hlbuild: %s\n", msg.c_str());
@@ -43,6 +82,7 @@ static int run(std::vector<std::string> args) {
         std::printf("wrote %s %zu\n", args[2].c_str(), c.elf.size());
         return 0;
     }
+    if (cmd == "mods-tree" || cmd == "mods-apply") return mods_command(args);
     if (cmd == "sha256" && args.size() == 2) {
         std::puts(sha256_file(args[1]).c_str());
         return 0;

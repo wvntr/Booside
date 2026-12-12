@@ -102,6 +102,10 @@ struct Sha256 {
 Bytes sha256(const uint8_t* p, size_t n);
 std::string sha256_file(const fs::path& path); // throws Error when the file cannot be read
 
+// paths as UTF-8 text, whatever the system's narrow code page (std::filesystem::path::string() is lossy on Windows)
+std::string path_utf8(const fs::path& p);
+fs::path utf8_path(const std::string& s);
+
 Bytes read_file(const fs::path& p);            // throws Error
 void write_file(const fs::path& p, const Bytes& b);
 bool write_if_changed(const fs::path& p, const Bytes& content); // keeps file times when nothing changed

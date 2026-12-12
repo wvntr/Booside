@@ -8,20 +8,26 @@ namespace hl::py {
 std::vector<char32_t> decode_utf8(const std::string& s) {
     std::vector<char32_t> out;
     size_t i = 0, n = s.size();
+    auto cont = [&](size_t k, unsigned lo = 0x80, unsigned hi = 0xBF) { return k < n && (unsigned char)s[k] >= lo && (unsigned char)s[k] <= hi; };
     while (i < n) {
         unsigned char c = (unsigned char)s[i];
-        int len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
-        char32_t v = len == 1 ? c : len == 2 ? (c & 0x1F) : len == 3 ? (c & 0x0F) : (c & 0x07);
-        bool ok = len && i + len <= n;
-        for (int k = 1; ok && k < len; k++) {
-            unsigned char d = (unsigned char)s[i + k];
-            if ((d & 0xC0) != 0x80) ok = false;
-            else v = (v << 6) | (d & 0x3F);
+        if (c < 0x80) { out.push_back(c); i++; continue; }
+        int len = 0;
+        unsigned lo = 0x80, hi = 0xBF;
+        if (c >= 0xC2 && c <= 0xDF) len = 2;
+        else if (c >= 0xE0 && c <= 0xEF) { len = 3; if (c == 0xE0) lo = 0xA0; if (c == 0xED) hi = 0x9F; }
+        else if (c >= 0xF0 && c <= 0xF4) { len = 4; if (c == 0xF0) lo = 0x90; if (c == 0xF4) hi = 0x8F; }
+        if (!len) { out.push_back(0xFFFD); i++; continue; }
+        size_t k = i + 1;
+        char32_t v = len == 2 ? (c & 0x1F) : len == 3 ? (c & 0x0F) : (c & 0x07);
+        bool ok = true;
+        for (int j = 1; j < len; j++, k++) {
+            if (!(j == 1 ? cont(k, lo, hi) : cont(k))) { ok = false; break; }
+            v = (v << 6) | ((unsigned char)s[k] & 0x3F);
         }
-        if (ok && ((len == 2 && v < 0x80) || (len == 3 && v < 0x800) || (len == 4 && (v < 0x10000 || v > 0x10FFFF)) || (v >= 0xD800 && v < 0xE000))) ok = false;
-        if (!ok) { out.push_back(0xFFFD); i += 1; continue; }
+        if (!ok) { out.push_back(0xFFFD); i = k; continue; } // the lead and the continuation bytes seen: one replacement
         out.push_back(v);
-        i += len;
+        i = k;
     }
     return out;
 }
@@ -165,6 +171,110 @@ std::string fmt_g(double v, int p) {
     char buf[512];
     std::snprintf(buf, sizeof buf, "%.*g", std::max(p, 1), v);
     return buf;
+}
+
+} // namespace hl::py
+
+namespace hl::py {
+
+std::string lossy_utf8(const std::vector<uint8_t>& bytes) {
+    std::string s(bytes.begin(), bytes.end()), out;
+    for (char32_t c : decode_utf8(s)) push_utf8(out, c);
+    return out;
+}
+
+bool is_space(char32_t c) {
+    return (c >= 9 && c <= 13) || c == 0x20 || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 ||
+           c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
+}
+
+static std::string encode(const std::vector<char32_t>& v, size_t a, size_t b) {
+    std::string o;
+    for (size_t i = a; i < b; i++) push_utf8(o, v[i]);
+    return o;
+}
+
+std::string trim_start(const std::string& s) {
+    auto v = decode_utf8(s);
+    size_t a = 0;
+    while (a < v.size() && is_space(v[a])) a++;
+    return encode(v, a, v.size());
+}
+
+std::string trim(const std::string& s) {
+    auto v = decode_utf8(s);
+    size_t a = 0, b = v.size();
+    while (a < b && is_space(v[a])) a++;
+    while (b > a && is_space(v[b - 1])) b--;
+    return encode(v, a, b);
+}
+
+std::vector<std::string> split_whitespace(const std::string& s) {
+    std::vector<std::string> out;
+    std::string cur;
+    bool any = false;
+    for (char32_t c : decode_utf8(s)) {
+        if (is_space(c)) { if (any) out.push_back(cur); cur.clear(); any = false; }
+        else { push_utf8(cur, c); any = true; }
+    }
+    if (any) out.push_back(cur);
+    return out;
+}
+
+static char32_t lower_cp(char32_t c) {
+    if (c < 0x80) return c >= 'A' && c <= 'Z' ? c + 32 : c;
+    if (c >= 0xC0 && c <= 0xDE && c != 0xD7) return c + 32;
+    if (c >= 0x100 && c <= 0x137) return c & 1 ? c : c + 1;
+    if (c == 0x130) return 'i'; // Rust writes i + U+0307; handled in to_lower
+    if (c >= 0x139 && c <= 0x148) return c & 1 ? c + 1 : c;
+    if (c >= 0x14A && c <= 0x177) return c & 1 ? c : c + 1;
+    if (c == 0x178) return 0xFF;
+    if (c >= 0x179 && c <= 0x17E) return c & 1 ? c + 1 : c;
+    if (c == 0x386) return 0x3AC;
+    if (c >= 0x388 && c <= 0x38A) return c + 37;
+    if (c == 0x38C) return 0x3CC;
+    if (c == 0x38E || c == 0x38F) return c + 63;
+    if (c >= 0x391 && c <= 0x3AB && c != 0x3A2) return c + 32;
+    if (c >= 0x400 && c <= 0x40F) return c + 80;
+    if (c >= 0x410 && c <= 0x42F) return c + 32;
+    return c;
+}
+
+static char32_t upper_cp(char32_t c) {
+    if (c < 0x80) return c >= 'a' && c <= 'z' ? c - 32 : c;
+    if (c >= 0xE0 && c <= 0xFE && c != 0xF7) return c - 32;
+    if (c == 0xFF) return 0x178;
+    if (c >= 0x100 && c <= 0x137) return c & 1 ? c - 1 : c;
+    if (c >= 0x139 && c <= 0x148) return c & 1 ? c : c - 1;
+    if (c >= 0x14A && c <= 0x177) return c & 1 ? c - 1 : c;
+    if (c >= 0x179 && c <= 0x17E) return c & 1 ? c : c - 1;
+    if (c == 0x3AC) return 0x386;
+    if (c >= 0x3AD && c <= 0x3AF) return c - 37;
+    if (c == 0x3CC) return 0x38C;
+    if (c == 0x3CD || c == 0x3CE) return c - 63;
+    if (c >= 0x3B1 && c <= 0x3CB && c != 0x3C2) return c - 32;
+    if (c == 0x3C2) return 0x3A3;
+    if (c >= 0x450 && c <= 0x45F) return c - 80;
+    if (c >= 0x430 && c <= 0x44F) return c - 32;
+    return c;
+}
+
+std::string to_lower(const std::string& s) {
+    std::string o;
+    for (char32_t c : decode_utf8(s)) {
+        push_utf8(o, lower_cp(c));
+        if (c == 0x130) push_utf8(o, 0x307);
+    }
+    return o;
+}
+
+std::string to_upper(const std::string& s) {
+    std::string o;
+    for (char32_t c : decode_utf8(s)) {
+        if (c == 0xDF) { o += "SS"; continue; }
+        push_utf8(o, upper_cp(c));
+    }
+    return o;
 }
 
 } // namespace hl::py

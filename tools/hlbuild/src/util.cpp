@@ -108,6 +108,13 @@ std::string sha256_file(const fs::path& path) {
     return hex(s.finish());
 }
 
+std::string path_utf8(const fs::path& p) {
+    auto u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+fs::path utf8_path(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+
 Bytes read_file(const fs::path& p) {
     std::ifstream f(p, std::ios::binary | std::ios::ate);
     if (!f) throw Error(p.string() + ": cannot open");
