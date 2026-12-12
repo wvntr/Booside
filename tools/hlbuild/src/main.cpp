@@ -4,6 +4,7 @@
 #include "compile.h"
 #include "eh.h"
 #include "game.h"
+#include "link.h"
 #include "nso.h"
 #include "nvn_procs.h"
 #include "pchtxt.h"
@@ -115,6 +116,21 @@ static int run(std::vector<std::string> args) {
         Target t = target_from_args(args);
         // shortcut: no child_env yet (setup's environment for the programs it starts, ported with setup)
         compile::run_step(repo, clang, t, jobs, [](Command&) {}, [](const std::string& l) { std::puts(l.c_str()); });
+        return 0;
+    }
+    if (cmd == "link") {
+        // the link step on its own (developers): build/game.so, and the runtime when not prebuilt
+        fs::path repo = repo_root(args);
+        // shortcut: no child_env yet (ported with setup)
+        link::run_step(repo, compile::find_clang(repo), target_from_args(args), [](Command&) {}, [](const std::string& l) { std::puts(l.c_str()); });
+        return 0;
+    }
+    if (cmd == "runtime") {
+        // the prebuilt runtime of a release (CI): hlbuild runtime --out <dir> [--repo <dir>] [--target windows]
+        fs::path repo = repo_root(args);
+        auto it = std::find(args.begin(), args.end(), "--out");
+        if (it == args.end() || it + 1 == args.end()) die("runtime: --out <dir>");
+        link::make_prebuilt(repo, compile::find_clang(repo), target_from_args(args), utf8_path(*(it + 1)), [](const std::string& l) { std::puts(l.c_str()); });
         return 0;
     }
     if (cmd == "tables" && args.size() == 2) {
