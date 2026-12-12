@@ -1,39 +1,20 @@
-# Hotel-Luigi
+# Booside
 
-<p align="center"><img src="docs/logo/hotel-luigi-lockup.svg" alt="Hotel Luigi logo" width="440"></p>
+Booside is a static recompilation tool for the game **"Luigi's Mansion 3"** (Nintendo Switch™), translating and compiling its code from ARM64 -> C.
+The game runs with a native runtime using DirectX 12 for rendering and SDL3 for dealing with audio, windows and input.
 
-<p align="center">
-  <a href="https://github.com/Zexyen/Hotel-Luigi/releases">
-    <img src="https://img.shields.io/github/downloads/Zexyen/Hotel-Luigi/total" alt="GitHub Downloads (all assets, all releases)">
-  </a>
-  <a href="https://discord.gg/HtNpZzJgSq">
-    <img src="https://img.shields.io/badge/Discord-Zexcomps-5865F2?logo=discord&logoColor=white" alt="Join the Zexcomps Discord">
-  </a>
-</p>
+Only Windows is supported and tested.
 
-<p align="center"><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+> [!WARNING]
+> This project is NOT an emulator and does not distribute any of the game's files.
 
-A native PC port of *Luigi's Mansion 3*, built by static recompilation: the Switch binary's ARM64 code is translated to C
-on your PC, compiled, and linked against a native runtime (Vulkan 1.3 for the GPU; SDL3 for windowing, audio, and
-controllers). It is not an emulator and contains nothing from the game—you build it locally from your own copy.
+## Enhancements
 
-**Platforms:** Linux (x86-64, glibc 2.35+) and Windows (10/11, x86-64), with a Vulkan 1.3–capable GPU and driver.
-
-## Status
-
-Early / in active development. The game boots to the title screen, menus and the opening cutscene work, the hotel lobby is
-playable, and saves write and load cleanly. Automated testing currently covers the title through the lobby
-([docs/TESTING.md](docs/TESTING.md)); later floors, ghost fights, and multiplayer modes (co-op and ScreamPark) are still
-being tested and fixed.
-
-PC enhancements (configurable in `config/graphics.ini`, `config/controllers.ini`, the launcher, or the in-game settings
-menu):
-
-- **High frame rates:** 60 to 120 fps at the game's original speed (`frame_rate`, default `30`), with cutscene timing kept in sync
-- **Native aspect ratios:** `auto` (monitor shape), 21:9, 32:9, or custom aspect ratios (`aspect_ratio`, default `16:9`)
-- **Internal resolution scaling:** 0.25× to 3.0× (`resolution_scale`, default `1.0`), with dynamic resolution scaling disabled
-- **Upscaling & frame generation (experimental):** FSR 3.1 on any GPU (`upscaler`), plus DLSS (NVIDIA RTX, Windows and Linux), FSR 4, Intel XeSS Super Resolution and frame generation (Windows), whose vendor files the launcher downloads once you accept their licence (*Settings → Upscaling*: Get DLSS, Get FSR 4, Get XeSS), or your own DLLs
-- **HDR output:** automatic HDR10 / scRGB output following your desktop HDR setting (`hdr`, default `auto`), with configurable white level and peak brightness
+- **High FPS:** Up to "240" FPS, but the game speed and physics will always be 30 FPS, because of this, you might have the feeling of "high latency" or "fake frames".
+- **Aspect Ratios:** That's right! You can play the game on your monitor's aspect ratio, it also supports widescreen and custom aspect ratios.
+- **Internal Resolution:** You can change the game's internal resolution starting from 0.25x to 3.0x, the default value for this is 1.0x! (dynamic resolution scaling needs to be disabled)
+- **Upscaling & Frame Generation (experimental):** You can use FSR 3.1 on ANY GPU, with no need to download DLLs, you can also choose other technologies, like DLSS (*RTX cards only*), FSR 4, Intel XeSS Super Resolution and frame generation. (You need to agree with the vendor's license before downloading them, you can bring your own DLLs too!)
+- **HDR:** automatic HDR10 / scRGB output following your desktop HDR setting (`hdr`, default `auto`), with configurable white level and peak brightness
 - **Controllers and prompts:** auto-switching Xbox, PlayStation, Switch, and keyboard/mouse prompts (`button_prompts`), Nintendo or Xbox / PlayStation face buttons (`layout`), adjustable stick dead zone (`deadzone`), X/Y camera axis inversion (`invert_camera_x`, `invert_camera_y`), rumble and gyro support, and remappable pads and keys
 - **In-game settings & performance overlay:** press `F1` (or `Start + Select` on controller 1) to adjust settings in-game or toggle the FPS/frame-time overlay (`frame_time_overlay`)
 - **HUD toggle:** hide health, money, and the map in the story for a clean picture (`hud = off`, default `on`); menus, prompts, and dialogue stay
@@ -42,7 +23,7 @@ menu):
 - **Mods:** emulator-style code patches (`.pchtxt`, `.ips`) applied at build time and data mods (`romfs/` folders) loaded at startup
 - **Discord Rich Presence:** shows your current floor, room, and money when Discord is running (`HL_DISCORD=0` disables it; `HL_DISCORD_APP_ID=<id>` uses a custom Discord app)
 
-## What you dump from your own console
+## How to dump your copy of the game
 
 The simplest is a `.nup` of your copy, made with [NUP](https://github.com/a55uka/nup): it is unencrypted, so no keys are needed, and it can hold the 1.4.0 update too (or give the update as a second `.nup`: `--dump game.nup --update update.nup`).
 
@@ -72,32 +53,21 @@ The game is not distributed here in any form, and will not be. Do not ask for it
 
 ## Play
 
-### Using RecompLauncher (recommended)
-
-[RecompLauncher](https://recomplauncher.com) handles setup end to end: download Hotel Luigi, point it at your copy (an
-`.xci`/`.nsp` with update and `prod.keys`, or an extracted dump folder), let it build, and play.
-
-### Using a standalone release
-
 Release archives bundle everything needed to build and play (the launcher, `hlbuild`, the prebuilt runtime, `clang`,
 and `lld`), so no compiler or Python installation is required.
 
 1. Download the archive for your OS from the [releases page](https://github.com/Zexyen/Hotel-Luigi/releases):
    - **Windows:** unpack the `.zip` and run `hotel-luigi-game.exe`.
-   - **Linux:** unpack the `.tar.gz` and run `./hotel-luigi-game`, or run the `.AppImage` directly.
 2. Point the launcher at your extracted dump folder and start the build. The build has five stages (compiling is the
    longest) and is resumable—closing the launcher keeps completed work.
 3. Once built, play directly from the launcher (or pass `--play` to skip the launcher screens, e.g. for Steam or
    Playnite shortcuts). Settings, mods, and self-updates are available in the launcher.
 
-> **Building from `.xci` / `.nsp` packages without RecompLauncher:** the launcher's setup screen currently takes an
+> **Building from `.xci` / `.nsp`:** the launcher's setup screen currently takes an
 > extracted dump folder. To build from packages, run the headless prepare step once from a terminal in the release
 > folder, then start the launcher as usual:
 >
 > ```sh
-> # Linux (or run the .AppImage with the same flags)
-> ./hotel-luigi-game --prepare --dump=game.xci --update=update.nsp --keys=prod.keys
->
 > # Windows
 > hotel-luigi-game.exe --prepare --dump=game.xci --update=update.nsp --keys=prod.keys
 > ```
@@ -106,55 +76,8 @@ and `lld`), so no compiler or Python installation is required.
 
 - **Unpacked release folder:** the build (~8–9 GB including game data), `config/`, `mods/`, saves (`build/userdata`),
   caches, and logs (`build/run`) live inside the release folder.
-- **Linux `.AppImage`:** when run directly as a single file, writable data is stored in `~/.local/share/hotel-luigi`.
 - **Custom location:** pass `--data <folder>` (or set `HL_DATA=<folder>`) every time you start the launcher to keep all
   writable files in that folder instead.
-
-## Build from source
-
-**Requirements:** Rust, `clang` and `lld`, CMake (3.20+), Ninja, and development packages for SDL3 (3.2+), FreeType,
-Vulkan headers (1.3+), glslang, FFmpeg, and OpenGL. On Windows, build with `llvm-mingw`.
-
-```sh
-# 1. Build the build tool
-cargo build --release --manifest-path tools/hlbuild/Cargo.toml
-
-# 2. Build the game from your dump (resumable; --status shows progress)
-tools/hlbuild/target/release/hlbuild setup --dump <dump>
-# Or from packages:
-# tools/hlbuild/target/release/hlbuild setup --dump <game.xci|nsp> --update <update.nsp> --keys <prod.keys>
-
-# 3. Build the launcher (fetches RmlUi 6.3, or pass -DRMLUI_SOURCE_DIR=<path> offline) and start it
-cmake -S launcher -B build/launcher -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/launcher
-build/hotel-luigi-game
-```
-
-`hlbuild setup` runs these steps in order, writing per-step logs to `build/logs/`:
-
-| Step | What it does |
-|---|---|
-| `deps` | Locates `clang`, `lld`, and required libraries |
-| `verify` | Unpacks `.xci`/`.nsp` packages (`nx.rs`) if given, then verifies the dump matches 1.4.0 |
-| `convert` | Converts NSOs to ELF and places ExeFS and RomFS under `targets/` |
-| `mods` | Patches enabled `.pchtxt` / `.ips` code mods into `targets/exefs/main.elf` |
-| `tables` | Extracts runtime tables from your dump's `sdk` and `main` |
-| `lift` | Translates ARM64 code to C (`build/gen_eh/`) |
-| `compile` | Compiles lifted C files (the longest step) |
-| `link` | Links the game library and, in a source checkout, builds the runtime |
-| `check` | Reserved / skipped (see `tools/lifter-check/` for the developer Unicorn check) |
-
-Useful `hlbuild setup` options:
-
-- `--from <step>` reruns from `<step>` onward; `--only <step>` runs just that step; `--status` prints completed steps.
-- After editing `runtime/` or `games/lm3/runtime/`, run `--from link` (or `hlbuild link`) to rebuild the runtime
-  directly—a plain `setup` either reruns from `tables` (for `runtime/` changes) or does not detect `games/lm3/runtime/`
-  changes.
-- `--accept-licenses nvidia,amd,intel` downloads the vendors' upscaler files before the build (as `hlbuild runtimes` does): NVIDIA
-  DLSS (Windows and Linux), AMD FSR 4 and Intel XeSS (Windows), each from the vendor's GitHub at one pinned commit, checked against
-  its SHA-256 and put beside the game. A failed download is a warning and the build goes on.
-- `--move-dump` moves RomFS into `targets/` instead of hard-linking or copying it.
-- `clang` is searched in `--llvm <folder>`, `deps/llvm/bin`, `$LLVM_ROOT/bin`, and then `PATH`.
 
 ## Layout
 
