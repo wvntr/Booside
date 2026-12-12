@@ -131,7 +131,7 @@ Converted nso2elf(const Bytes& d) {
     out.insert(out.end(), {(uint8_t)0x7f, (uint8_t)'E', (uint8_t)'L', (uint8_t)'F', (uint8_t)2, (uint8_t)1, (uint8_t)1});
     out.insert(out.end(), 9, 0);
     put(3, 2); put(183, 2); put(1, 4); put(0, 8); put(0x40, 8); put(shoff, 8); put(0, 4);
-    for (uint64_t v : {0x40ull, 0x38ull, 4ull, 0x40ull, (uint64_t)e.secs.size(), (uint64_t)shstr_i}) put(v, 2);
+    for (uint64_t v : std::initializer_list<uint64_t>{0x40, 0x38, 4, 0x40, e.secs.size(), (uint64_t)shstr_i}) put(v, 2);
     auto phdr = [&](uint32_t t, uint32_t fl, size_t v, size_t fsz, size_t msz, uint64_t al) {
         put(t, 4); put(fl, 4);
         for (uint64_t x : {(uint64_t)(OFF + v), (uint64_t)v, (uint64_t)v, (uint64_t)fsz, (uint64_t)msz, al}) put(x, 8);
