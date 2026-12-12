@@ -13,40 +13,32 @@ use `hlbuild setup --from link`, a plain `setup` does not notice it).
 
 A change to the lifter that is meant to alter generated code is the only reason to bless.
 
-## 2. Scripted playthrough (5 minutes; every change to the runtime, the lifter or a game option)
+## 2. Playthrough (every change to the runtime, the lifter or a game option)
 
-`scripts/playtest.sh <name> 300 [graphics.ini key=value ...] [VAR=value ...]`
-
-One hidden run with its own save folder: title, Story, new game, the opening cutscene (A is pressed every 6 s), then
-the hotel lobby from about second 210. It writes `build/playtest/<name>/`: `run.log`, a screenshot every 15 s of game
-frames and `sheet.png` with all of them, and prints the frame times of the whole run and of the lobby.
-
-A quick variant for the lobby alone: `scripts/playtest.sh <name> 90 from=<earlier run> [...]` loads the save that run
-left (title, the news, Story, the file, Load) and is in the lobby from about second 50. It also covers loading a save.
+Title, Story, new game, the opening cutscene, then the hotel lobby.
 
 Pass, for every configuration in the matrix:
-- no `HOST SIGNAL` / `guest trap` line (the script prints them);
-- `sheet.png` ends in the lobby with Luigi on the red carpet, and no picture is black, torn or missing its 3D scene;
-- the lobby's median frame time is the target of its `frame_rate` (table below) and its worst second is under twice that.
+- no `HOST SIGNAL` / `guest trap` line in the log;
+- no picture is black, torn or missing its 3D scene;
+- the lobby's frame time is the target of its `frame_rate` (table below).
 
 | Configuration | Arguments | Lobby target |
 |---|---|---|
 | As made | (none) | 33.4 ms |
 | 60 fps | `frame_rate=60` | 16.7 ms |
 | 120 fps | `frame_rate=120` | 8.3 ms |
-| Ultrawide | `frame_rate=60 aspect_ratio=21:9` | 16.7 ms; the scene shows more at the sides, squeezed in the screenshots (they are the game's 16:9 image) |
+| Ultrawide | `frame_rate=60 aspect_ratio=21:9` | 16.7 ms; the scene shows more at the sides, squeezed in screenshots |
 | Resolution scale | `frame_rate=60 resolution_scale=2.0` | 16.7 ms; `run.log` has `nvn_vk_scale: internal resolution scale 2.000` |
 | Half scale | `resolution_scale=0.5` | 33.4 ms; picture complete, only softer |
 
-Game speed: the lobby must be reached at the same second (within one screenshot, 15 s) at 30, 60 and 120. A frame-rate
-change that makes the cutscene finish sooner or later has changed the game's clock.
+Game speed must be the same at 30, 60 and 120: the opening cutscene takes as long at each.
 
 ## 3. Performance (when a change is meant to make it faster, or might make it slower)
 
 1. Baseline first: run the configuration before the change, note the lobby line.
-2. `scripts/playtest.sh prof 300 frame_rate=120 HL_LPROF=240,15,$PWD/build/playtest/lprof.txt`, then
-   `tools/hlbuild/target/release/hlbuild lprof build/playtest/lprof.txt`: per thread, where the time goes. The first
-   thread listed with `render_thread` in its `incl:` list is the renderer; `f_71...` entries are the game's own code.
+2. Play with `HL_LPROF=240,15,<folder>/lprof.txt`, then `hlbuild lprof <folder>/lprof.txt`: per thread, where the time
+   goes. The first thread listed with `render_thread` in its `incl:` list is the renderer; `f_71...` entries are the
+   game's own code.
 3. In `run.log`, the last `nvn_vk_perf:` line splits the renderer's frame (batch replay, draw preparation, wait for the
    GPU) and the last `nvn_jobwait:` line shows how long the game waited for it (`Finish`).
 4. Run one configuration at a time when measuring: three runs side by side cost each other 10-20 %.

@@ -89,7 +89,7 @@ and `lld`), so no compiler or Python installation is required.
 | [`launcher/`](launcher) | Desktop launcher (C++, SDL3 + RmlUi) |
 | [`config/`](config) | Default `graphics.ini` and `controllers.ini` (every key is documented inline) |
 | [`tests/`](tests) | Standalone runtime unit tests (no game dump needed) |
-| [`scripts/`](scripts) | Headless scripted playtest and Ghidra export scripts |
+| [`scripts/`](scripts) | Ghidra export scripts |
 | [`docs/TESTING.md`](docs/TESTING.md) | Test matrix, debug menu (`LM3_DEBUG=1`), and pass criteria |
 
 ## Testing
@@ -105,9 +105,7 @@ ctest --test-dir tools/hlbuild/build-cpp --output-on-failure
 Additional standalone C tests in `tests/` are listed in
 [`.github/workflows/hlbuild.yml`](.github/workflows/hlbuild.yml).
 
-With a built game, `scripts/playtest.sh <name> 300` runs a headless scripted playthrough from the title screen into the
-hotel lobby and reports frame times and screenshots. See [docs/TESTING.md](docs/TESTING.md) for the full test matrix and
-pass criteria.
+[docs/TESTING.md](docs/TESTING.md) has the manual test matrix.
 
 ## Credits and licence
 

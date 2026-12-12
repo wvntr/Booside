@@ -46,7 +46,7 @@ env:
   # Removed here and not by export-ignore, which would take them out of GitHub's source archives too.
   TRIM: >-
     .github .claude .gitattributes .gitignore docs scripts tests tools games/lm3/hlbuild
-    launcher/src launcher/CMakeLists.txt launcher/macos launcher/win32 launcher/linux launcher/README.md lifter/README.md
+    launcher/src launcher/CMakeLists.txt launcher/win32 launcher/README.md lifter/README.md
   SDL_TAG: release-3.4.18
   FFMPEG_TAG: n7.1.5
   GLSLANG_TAG: 16.6.0
