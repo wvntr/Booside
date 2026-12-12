@@ -83,13 +83,12 @@ and `lld`), so no compiler or Python installation is required.
 
 | Path | What |
 |---|---|
-| [`tools/hlbuild/`](tools/hlbuild) | Rust build tool: package unpacking, dump verification, NSO-to-ELF, mod patching, ARM64 lifter, compile, link |
+| [`tools/hlbuild/`](tools/hlbuild) | C++ build tool: package unpacking, dump verification, NSO-to-ELF, mod patching, ARM64 lifter, compile, link |
 | [`runtime/`](runtime) | Native runtime: OS/SDK services, NVN-to-Vulkan renderer, audio, input, and the in-game PC settings menu |
 | [`games/lm3/`](games/lm3) | Game-specific code: supported version hashes, patches, imports, button prompts, debug menu, Discord presence |
 | [`launcher/`](launcher) | Desktop launcher (C++, SDL3 + RmlUi) |
 | [`config/`](config) | Default `graphics.ini` and `controllers.ini` (every key is documented inline) |
 | [`tests/`](tests) | Standalone runtime unit tests (no game dump needed) |
-| [`tools/lifter-check/`](tools/lifter-check) | Developer verification of the ARM64 lifter against Unicorn |
 | [`scripts/`](scripts) | Headless scripted playtest and Ghidra export scripts |
 | [`docs/TESTING.md`](docs/TESTING.md) | Test matrix, debug menu (`LM3_DEBUG=1`), and pass criteria |
 
@@ -98,10 +97,12 @@ and `lld`), so no compiler or Python installation is required.
 Without a game dump:
 
 ```sh
-cargo test --release --manifest-path tools/hlbuild/Cargo.toml
+cmake -S tools/hlbuild -B tools/hlbuild/build-cpp -DCMAKE_BUILD_TYPE=Release
+cmake --build tools/hlbuild/build-cpp
+ctest --test-dir tools/hlbuild/build-cpp --output-on-failure
 ```
 
-Additional standalone C tests in `tests/` and the Unicorn lifter check in `tools/lifter-check/` are listed in
+Additional standalone C tests in `tests/` are listed in
 [`.github/workflows/hlbuild.yml`](.github/workflows/hlbuild.yml).
 
 With a built game, `scripts/playtest.sh <name> 300` runs a headless scripted playthrough from the title screen into the

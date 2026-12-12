@@ -21,8 +21,8 @@ AI helped in reverse engineering the game, with Ghidra and the open-source proje
 | Our path | Origin | Licence | Changes |
 |---|---|---|---|
 | `runtime/` | [ssbu-recomp](https://github.com/Denkishi/ssbu-recomp) `runtime/`, commit `3a96916` (2026-10-16), by Denkishi | GPL-3.0-or-later | Marked `[Recomps#1]` in the code; listed with dates in `runtime/UPSTREAM.md`; Smash-only files removed (same file) |
-| `tools/hlbuild/src/lifter/mod.rs`, `tools/hlbuild/src/lifter/eh.rs` | A Rust port of ssbu-recomp `tools/lifter/recomp.py` and `recomp_eh.py`, same commit (copied as `lifter/recomp.py`, `lifter/recomp_eh.py`, removed 2026-11-02) | GPL-3.0-or-later | Marked `[Recomps#1]` / `[witchtime]`; listed in `lifter/README.md` |
-| `tools/hlbuild/src/nso.rs` | A Rust port of ssbu-recomp `tools/extract/nso2elf.py`, same commit (NSO to ELF, LZ4 only, no keys; copied as `tools/extract/nso2elf.py`, removed 2026-11-02) | GPL-3.0-or-later | None (writes the same ELF) |
+| `tools/hlbuild/src/lifter.cpp`, `tools/hlbuild/src/eh.cpp` (earlier `lifter/mod.rs`, `lifter/eh.rs`, Rust) | A C++ port of ssbu-recomp `tools/lifter/recomp.py` and `recomp_eh.py`, same commit (copied as `lifter/recomp.py`, `lifter/recomp_eh.py`, removed 2026-11-02) | GPL-3.0-or-later | Marked `[Recomps#1]` / `[witchtime]`; listed in `lifter/README.md` |
+| `tools/hlbuild/src/nso.cpp` (earlier `nso.rs`, Rust) | A C++ port of ssbu-recomp `tools/extract/nso2elf.py`, same commit (NSO to ELF, LZ4 only, no keys; copied as `tools/extract/nso2elf.py`, removed 2026-11-02) | GPL-3.0-or-later | None (writes the same ELF) |
 | `runtime/mx_ops.h` (via ssbu-recomp) | Generated from suyu `src/video_core/.../maxwell.inc` (Maxwell opcode table) | GPL-3.0-or-later (suyu) | None by us |
 | `runtime/mx_translate.c`, `runtime/nnnet_c4a.inc`, ... (via ssbu-recomp) | Behaviour described after suyu sources, cited in comments as `[suyu] <file>` | GPL-3.0-or-later (suyu) | — |
 | `runtime/tex_decode.c` (via ssbu-recomp) | Tables from the Khronos Data Format Specification (BCn / ASTC) | Specification | — |
@@ -36,8 +36,8 @@ AI helped in reverse engineering the game, with Ghidra and the open-source proje
 | `runtime/nvn_vk_xess.c` | Intel XeSS Super Resolution, loaded at run time from the player's `libxess.dll`: the C structures and functions of the [XeSS SDK](https://github.com/intel/xess)'s Vulkan interface (`xess.h`, `xess_vk.h`) declared in our own words; no header and no DLL of Intel's is here or in a release (`hlbuild runtimes --accept-licenses intel` downloads `bin/libxess.dll` and `LICENSE.txt` from the SDK's tag v3.0.2 on the player's PC once the player accepted Intel's licence) | Intel Simplified Software License (the DLL, on the player's PC); our declarations are under this project's licence | Not copied |
 
 Our own files (everything else: `scripts/`, `launcher/`, `tests/`, `tools/` apart from the ports above, among them
-`tools/hlbuild/src/sdklift.rs` and `tools/hlbuild/src/tables.rs`, new runtime files) are under the same licence.
-`tools/hlbuild/src/setup.rs` follows the structure of ssbu-recomp's `scripts/setup.py` (resumable steps, state file,
+`tools/hlbuild/src/sdklift.cpp` and `tools/hlbuild/src/tables.cpp`, new runtime files) are under the same licence.
+`tools/hlbuild/src/setup.cpp` follows the structure of ssbu-recomp's `scripts/setup.py` (resumable steps, state file,
 logs).
 
 ## Public sources cited for values in the runtime
@@ -47,7 +47,7 @@ No code is copied from these; they are named in comments as the source of number
 | Where | Values | Source |
 |---|---|---|
 | `runtime/nncxxlib.c` `classic_table` | `std::ctype<char>` masks of the "C" locale | LLVM libc++ (`src/locale.cpp` builtin table, `include/__locale` `ctype_base`; Apache-2.0 with LLVM exception) and the glibc `<ctype.h>` `_ISbit` layout (LGPL-2.1) |
-| `runtime/nvn_stub.c` `g_devinfo` (most answers come from the player's own SDK at build time, `hlbuild tables`, `tools/hlbuild/src/tables.rs`) | Tegra X1 / Maxwell limits (descriptor sizes, handle layout, alignments) | deko3d `include/deko3d.h` (devkitPro, zlib licence); the yuzu-lineage emulators (Citron `src/video_core/engines/maxwell_3d.cpp`, GPL-3.0); the Vulkan specification (Khronos) |
+| `runtime/nvn_stub.c` `g_devinfo` (most answers come from the player's own SDK at build time, `hlbuild tables`, `tools/hlbuild/src/tables.cpp`) | Tegra X1 / Maxwell limits (descriptor sizes, handle layout, alignments) | deko3d `include/deko3d.h` (devkitPro, zlib licence); the yuzu-lineage emulators (Citron `src/video_core/engines/maxwell_3d.cpp`, GPL-3.0); the Vulkan specification (Khronos) |
 
 ## Tools used to reverse engineer the game (not included, not needed to build)
 
@@ -67,7 +67,7 @@ No code is copied from these; they are named in comments as the source of number
 | Vulkan-Headers | vulkan-sdk-1.4.341.0 | Apache-2.0 / MIT |
 | glslang (built into `hl_glslang.dll`) | 16.6.0 | BSD-3-Clause, Apache-2.0 and others (see its LICENSE.txt) |
 | LLVM / clang (optional MSVC build, `--toolchain msvc`) | 9.0.0 | Apache-2.0 with LLVM exception |
-| unicorn-engine (Rust crate, only in `tools/lifter-check`, a developer's check never built for or shipped to players) | 2.1.5 | GPL-2.0 |
+| unicorn-engine (Rust crate, only in `tools/lifter-check`, a developer's check never built for or shipped to players; removed with the Rust code in phase 1c, listed for the history) | 2.1.5 | GPL-2.0 |
 
 The game is never distributed in any form: every player builds it locally with `hlbuild setup` (`tools/hlbuild`; the launcher runs it). The **builder
 package** (`scripts/make_package.py`) contains this source plus the tools above in `deps\` (llvm-mingw trimmed to x86_64,
@@ -83,7 +83,7 @@ them.
 
 No code, data, assets, icons, fonts, firmware or keys of Nintendo, PlatinumGames or SEGA, and nothing generated from
 them. Names of SDK functions and addresses used for interoperability appear in comments and in
-`games/lm3/lifter/sdklift_roots.txt`. `games/lm3/hlbuild/mod.rs` holds SHA-256 hashes and sizes of the supported version's files, to
+`games/lm3/lifter/sdklift_roots.txt`. `tools/hlbuild/src/game.cpp` and `game.h` (earlier `games/lm3/hlbuild/mod.rs`) hold SHA-256 hashes and sizes of the supported version's files, to
 check a player's dump before building.
 <!-- OPEN before publishing (notes/release-audit.md section 5): confirm with the ssbu-recomp author how they want to be
      credited (no per-file copyright lines upstream); confirm the suyu revision mx_ops.h came from (ssbu-recomp's

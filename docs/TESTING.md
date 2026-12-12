@@ -8,7 +8,7 @@ use `hlbuild setup --from link`, a plain `setup` does not notice it).
 
 | Check | Command | Pass |
 |---|---|---|
-| Build tool and lifter | `cd tools/hlbuild && cargo test --release` | all pass, except `lift_words_digest` (fails on `main` too; its golden file was not updated with the lifter) |
+| Build tool and lifter | `cd tools/hlbuild && cmake -S . -B build-cpp && cmake --build build-cpp && ctest --test-dir build-cpp` | all pass (`lift_words_digest` included: 4,000,000 random words against its golden) |
 | Golden lift of the stand-in main | part of the above (`lift_fake_main`) | unchanged, or re-blessed on purpose with `HLBUILD_BLESS=1` after a lifter change |
 
 A change to the lifter that is meant to alter generated code is the only reason to bless.

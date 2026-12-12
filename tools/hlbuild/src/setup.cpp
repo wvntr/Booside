@@ -478,7 +478,7 @@ void step_verify(Ctx& cx) {
     for (const fs::path* d : {&exefs, &romfs})
         if (!fs::is_directory(*d, ec)) throw Error(format("{} is missing: the dump folder needs exefs/ and romfs/", s(*d)));
     Strs warnings;
-    if (game::EXEFS.empty()) throw Error(format("this checkout names no game yet: fill in games/{}/hlbuild/mod.rs", game::NAME));
+    if (game::EXEFS.empty()) throw Error(format("this checkout names no game yet: fill in tools/hlbuild/src/game.cpp", game::NAME));
     for (auto& e : game::EXEFS) {
         std::string name = e.name;
         fs::path p = exefs / utf8_path(name);
