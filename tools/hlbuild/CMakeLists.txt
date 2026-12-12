@@ -1,7 +1,7 @@
 # hlbuild: from your own dump to a runnable build. C++20, no dependencies beyond the standard library
 # (and the few files in third_party/ once the package readers are ported).
 cmake_minimum_required(VERSION 3.20)
-project(hlbuild CXX)
+project(hlbuild C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -9,12 +9,17 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# zstd's decoder, one file (BSD, third_party/zstd/LICENSE): the .nup packages' compressed files
+add_library(zstd_dec STATIC third_party/zstd/zstddeclib.c)
+target_include_directories(zstd_dec PUBLIC third_party/zstd)
+target_compile_definitions(zstd_dec PRIVATE ZSTD_MULTITHREAD=0)
+
 file(GLOB HL_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 list(REMOVE_ITEM HL_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 add_library(hlcore STATIC ${HL_SOURCES})
 target_include_directories(hlcore PUBLIC src)
 find_package(Threads REQUIRED)
-target_link_libraries(hlcore PUBLIC Threads::Threads)
+target_link_libraries(hlcore PUBLIC Threads::Threads zstd_dec)
 
 add_executable(hlbuild src/main.cpp)
 target_link_libraries(hlbuild PRIVATE hlcore)
