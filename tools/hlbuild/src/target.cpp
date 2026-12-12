@@ -9,7 +9,9 @@
 #include <cpuid.h>
 #endif
 #endif
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -153,12 +155,21 @@ std::string exe_name(const std::string& name) {
 }
 
 __int128 mtime_ns(const fs::path& p) {
-    std::error_code ec;
-    auto t = fs::last_write_time(p, ec);
-    if (ec) return 0;
-    // file_time_type's epoch differs per library: go through the system clock
-    auto sys = std::chrono::time_point_cast<std::chrono::nanoseconds>(t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
-    return (__int128)sys.time_since_epoch().count();
+#ifdef _WIN32
+    // FILETIME (100 ns since 1601), as Rust's SystemTime reads it: the C++ library's own clock has whole seconds here
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d)) return 0;
+    unsigned long long t = ((unsigned long long)d.ftLastWriteTime.dwHighDateTime << 32) | d.ftLastWriteTime.dwLowDateTime;
+    return ((__int128)t - 116444736000000000ll) * 100;
+#else
+    struct stat st;
+    if (stat(p.c_str(), &st) != 0) return 0;
+#ifdef __APPLE__
+    return (__int128)st.st_mtimespec.tv_sec * 1000000000 + st.st_mtimespec.tv_nsec;
+#else
+    return (__int128)st.st_mtim.tv_sec * 1000000000 + st.st_mtim.tv_nsec;
+#endif
+#endif
 }
 
 bool is_program(const fs::path& p) {

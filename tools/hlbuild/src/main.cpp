@@ -1,6 +1,7 @@
 // hlbuild: from your own dump to a runnable build. Commands are ported one by one from the Rust tool.
 #include <algorithm>
 #include "layout.h"
+#include "compile.h"
 #include "eh.h"
 #include "game.h"
 #include "nso.h"
@@ -71,7 +72,7 @@ static int run(std::vector<std::string> args) {
         args.erase(it, it + 2);
     } else if (const char* e = std::getenv("HL_DATA"); e && *e) data = e;
     if (data) {
-        fs::path d = fs::absolute(*data);
+        fs::path d = fs::absolute(utf8_path(*data)).lexically_normal(); // as Rust's std::path::absolute: C:\\x, not C:/x
         std::error_code ec;
         fs::create_directories(d, ec);
         if (ec) die(d.string() + ": " + ec.message());
@@ -103,6 +104,17 @@ static int run(std::vector<std::string> args) {
             auto [s, br] = lifter::lift_word((uint32_t)f[0], (int64_t)f[1], (int64_t)f[2], (int64_t)f[3]);
             std::cout << (br ? "BR " : "") << s << "\n";
         }
+        return 0;
+    }
+    if (cmd == "compile") {
+        // the compile step on build/gen_eh on its own (developers)
+        std::string repo = path_utf8(repo_root(args));
+        std::string clang = compile::find_clang(repo);
+        size_t jobs = default_jobs();
+        for (size_t i = 0; i + 1 < args.size(); i++) if (args[i] == "--jobs") jobs = (size_t)std::strtoul(args[i + 1].c_str(), nullptr, 10);
+        Target t = target_from_args(args);
+        // shortcut: no child_env yet (setup's environment for the programs it starts, ported with setup)
+        compile::run_step(repo, clang, t, jobs, [](Command&) {}, [](const std::string& l) { std::puts(l.c_str()); });
         return 0;
     }
     if (cmd == "tables" && args.size() == 2) {

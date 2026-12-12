@@ -23,7 +23,7 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/gen/fps_counters_data.inc "R\"HLDATA(${HL
 file(GLOB HL_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 list(REMOVE_ITEM HL_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 add_library(hlcore STATIC ${HL_SOURCES})
-target_include_directories(hlcore PUBLIC src)
+target_include_directories(hlcore PUBLIC src third_party)
 target_include_directories(hlcore PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 find_package(Threads REQUIRED)
 target_link_libraries(hlcore PUBLIC Threads::Threads zstd_dec)
