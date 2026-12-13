@@ -19,7 +19,9 @@ typedef struct {
     void *(*sdk_jmp_record)(Ctx *);
     void (*sdk_jmp_restore)(Ctx *, void *);
     void (*sdk_longjmp)(Ctx *);
-    void (*os_idle_poll)(void);                      /* game_shim.c */
+    uint32_t (*os_job_seq)(void);                    /* game_shim.c */
+    void (*os_job_wait)(uint32_t);
+    void (*os_job_done)(void);
 } GameHost;
 
 typedef struct {
@@ -35,7 +37,9 @@ void sdk_trap_call(Ctx *c, const char *name);
 void *sdk_jmp_record(Ctx *c);
 void sdk_jmp_restore(Ctx *c, void *r);
 void sdk_longjmp(Ctx *c);
-void os_idle_poll(void);                      /* os_threads.c */
+uint32_t os_job_seq(void);                    /* os_threads.c */
+void os_job_wait(uint32_t seq);
+void os_job_done(void);
 __declspec(dllimport) void game_bind(const GameHost *h, GameTables *t);
 
 #undef fn_table
@@ -49,7 +53,7 @@ const int *game_dyn_sym_count_p;
 
 __attribute__((constructor)) static void bind_game(void) {
     GameHost h = {call_indirect, host_import, guest_trap, guest_unimpl, guest_svc, stx_diag, sdk_dispatch, sdk_host_call, sdk_trap_call,
-                  sdk_jmp_record, sdk_jmp_restore, sdk_longjmp, os_idle_poll};
+                  sdk_jmp_record, sdk_jmp_restore, sdk_longjmp, os_job_seq, os_job_wait, os_job_done};
     GameTables t;
     game_bind(&h, &t);
     game_fn_table_p = (const FnEntry (*)[])t.table;

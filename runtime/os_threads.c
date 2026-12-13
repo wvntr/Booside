@@ -10,6 +10,7 @@
 #include <windows.h>
 #include "runtime.h"
 #include "hostrt.h"
+#include "gfx_options.h"
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
@@ -104,6 +105,36 @@ static DWORD ns_to_ms(int64_t ns) { return ns <= 0 ? 0 : (DWORD)((ns + 999999) /
 #define IDLE_SLEEP_US 0
 #endif
 static void sleep_ns(int64_t ns);
+/* The job system's waits (game_shim_eh.c h_job_try, h_group_wait): asleep until some worker is done with a job. Spins for the first JOB_SPIN_US, as most waits are shorter than waking up takes. The 2 ms are for a wait
+ * that ends in another way. Polls as before with HL_JOB_WAIT=0 and below
+ * 60 fps, where it saves nothing (the thread spins elsewhere) and makes the frames uneven. At 60 fps: 36 -> 24 ms of CPU
+ * time a frame, p99 the same 17.0 ms. */
+#define JOB_SPIN_US 200
+static volatile LONG g_job_seq, g_job_waiting;
+uint32_t os_job_seq(void) { return (uint32_t)InterlockedCompareExchange(&g_job_seq, 0, 0); }
+#ifdef _WIN32
+#pragma comment(lib, "synchronization")
+void os_job_done(void) {
+    InterlockedIncrement(&g_job_seq);
+    if (InterlockedCompareExchange(&g_job_waiting, 0, 0)) WakeByAddressAll((void *)&g_job_seq);
+}
+void os_job_wait(uint32_t seq) {
+    static int on = -1;
+    static LONGLONG spin;
+    LARGE_INTEGER t0, now;
+    if (on < 0) { QueryPerformanceFrequency(&now); spin = now.QuadPart * JOB_SPIN_US / 1000000; const char *e = getenv("HL_JOB_WAIT"); on = e ? atoi(e) : gfx_options()->frame_rate >= 60; }
+    if (!on) { SwitchToThread(); return; }
+    QueryPerformanceCounter(&t0);
+    do { if (os_job_seq() != seq) return; YieldProcessor(); QueryPerformanceCounter(&now); } while (now.QuadPart - t0.QuadPart < spin);
+    InterlockedIncrement(&g_job_waiting);
+    WaitOnAddress(&g_job_seq, &seq, sizeof seq, 2);
+    InterlockedDecrement(&g_job_waiting);
+}
+#else
+void os_idle_poll(void);
+void os_job_done(void) { InterlockedIncrement(&g_job_seq); }
+void os_job_wait(uint32_t seq) { (void)seq; os_idle_poll(); }
+#endif
 void os_idle_poll(void) {
     static int spin_us = -1, sleep_us;
     static LONGLONG per_us;                 /* the counter's ticks in a microsecond */

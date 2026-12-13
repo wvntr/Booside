@@ -51,7 +51,7 @@ const std::vector<HostOverride> HOST_OVERRIDES = {
     {0x71000cf8f0, "hud_state_a"},
     {0x71000cf9d0, "hud_state_b"},
     // the job system's "try to run one job" (0x71007a4354, 0x71007a9184, 0x71007a963c, 0x71007a9d0c): a try that ran
-    // nothing but says "try again now" is a poll, and back-to-back polls go through the idle backoff
+    // nothing is a poll: it sleeps until a job is done
     {0x71007a91e0, "job_try"},
     // not a function: the target of the bl patched in at 0x71007a9d4c (JobGroup wait's last spin), see patches()
     {0x71007a9d50, "group_wait"},
@@ -67,7 +67,7 @@ void patches(Image& im) {
         // JobGroup wait f_71007a9b90: once every job of the group is taken it spins with no yield until the last one
         // finishes (add x8, x19, #8; ldar w8, [x8]; cbnz w8, 0x71007a9d4c), a whole host core while other workers run
         // them. The add becomes a bl whose target is only a key for HOST_OVERRIDES (h_group_wait waits for the same
-        // word with os_threads.c's idle backoff) and the load and branch become nops (Linux high CPU temps)
+        // word asleep, os_threads.c os_job_wait) and the load and branch become nops (Linux high CPU temps)
         {0x71007a9d4c, 0x91002268, 0x94000001, "job group wait spin: bl h_group_wait"},
         {0x71007a9d50, 0x88dffd08, 0xd503201f, "job group wait spin: nop"},
         {0x71007a9d54, 0x35ffffc8, 0xd503201f, "job group wait spin: nop"},

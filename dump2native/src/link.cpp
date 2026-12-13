@@ -32,7 +32,7 @@ static const std::vector<std::string> LIBS = {"-lSDL3", "-lGL", "-ldl", "-lpthre
 static const std::vector<std::string> MAC_LIBS = {"-lSDL3", "-framework", "OpenGL", "-framework", "Foundation" /* NSProcessInfo, through the Objective-C runtime (display.c no_app_nap) */,
                                                   "-lobjc", "-lavformat", "-lavcodec", "-lswscale", "-lswresample", "-lavutil"};
 // Windows: SDL3, FFmpeg (movies), and the system's libraries (Media Foundation for the album's clips, waveOut)
-static const std::vector<std::string> WIN_LIBS = {"-lSDL3", "-lavformat", "-lavcodec", "-lswscale", "-lswresample", "-lavutil", "-luser32", "-lgdi32", "-lwinmm", "-lmfplat",
+static const std::vector<std::string> WIN_LIBS = {"-lSDL3", "-lavformat", "-lavcodec", "-lswscale", "-lswresample", "-lavutil", "-luser32", "-lgdi32", "-lwinmm", "-lsynchronization", "-lmfplat",
                                                   "-lmfreadwrite", "-lmfuuid", "-lole32", "-lshlwapi", "-lopengl32", "-lws2_32", "-ladvapi32", "-luuid"};
 // the shader compiler shim's glslang: the system's shared libraries; DUMP2NATIVE_GLSLANG_LIBS replaces it (CI: a static glslang)
 static const char* const GLSLANG_LIBS = "-lglslang -lglslang-default-resource-limits";

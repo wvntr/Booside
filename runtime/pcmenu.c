@@ -391,21 +391,33 @@ static void row_state(int i, char *t, size_t cap) {        /* what the line unde
 }
 static float g_win[4] = {20, 20, 640, 0};                  /* the menu's place and size at scale 1 (height 0: down to the window's edge) */
 static int pad_there(void) { for (int i = 0; i < 8; i++) if (nnpad_present(i)) return 1; return 0; }
-/* dragged by its title bar (1) or its bottom right corner (2); the pointer is not ImGui's meanwhile. in's mouse: the window's pixels */
+/* dragged by its title bar or resized by its edges and corners; the pointer is not ImGui's meanwhile. in's mouse: the window's pixels */
 static void win_drag(UiInput *in, float s) {
+    enum { MOVE = 1, LEFT = 2, RIGHT = 4, TOP = 8, BOTTOM = 16 };
     static int mode, down, ox, oy;
+    static float was[4];                                   /* the window as it was grabbed */
     float W = (float)g_for_w / s, H = (float)g_for_h / s;
     if (g_win[3] <= 0) g_win[3] = H - 2 * g_win[1];
     if (in->click && !down && in->mx >= 0) {
-        int x = in->mx - g_rect[0], y = in->my - g_rect[1], w = g_rect[2], h = g_rect[3], bar = (int)(22 * s);
-        mode = ui_popup() || g_px_kind != 1 || x < 0 || y < 0 || x >= w || y >= h ? 0 : y < bar && x < w - bar ? 1 : x >= w - bar && y >= h - bar ? 2 : 0;
+        int x = in->mx - g_rect[0], y = in->my - g_rect[1], w = g_rect[2], h = g_rect[3], bar = (int)(22 * s), e = (int)(5 * s);
+        if (ui_popup() || g_px_kind != 1 || x < -e || y < -e || x >= w + e || y >= h + e) mode = 0;
+        else if (x >= w - bar && y >= h - bar) mode = RIGHT | BOTTOM;
+        else {
+            mode = (x < e ? LEFT : x >= w - e ? RIGHT : 0) | (y < e ? TOP : y >= h - e ? BOTTOM : 0);
+            if (!mode && y < bar && x < w - bar) mode = MOVE;
+        }
+        memcpy(was, g_win, sizeof was);
         ox = in->mx; oy = in->my;
     }
     down = in->click;
     if (!down) mode = 0;
     if (mode && in->mx >= 0) {
-        g_win[mode * 2 - 2] += (float)(in->mx - ox) / s; g_win[mode * 2 - 1] += (float)(in->my - oy) / s;
-        ox = in->mx; oy = in->my;
+        float dx = (float)(in->mx - ox) / s, dy = (float)(in->my - oy) / s;
+        if (mode & MOVE) { g_win[0] = was[0] + dx; g_win[1] = was[1] + dy; }
+        if (mode & LEFT) { g_win[0] = fminf(fmaxf(was[0] + dx, 0), was[0] + was[2] - 360); g_win[2] = was[0] + was[2] - g_win[0]; }
+        if (mode & RIGHT) g_win[2] = fminf(was[2] + dx, W - was[0]);
+        if (mode & TOP) { g_win[1] = fminf(fmaxf(was[1] + dy, 0), was[1] + was[3] - 240); g_win[3] = was[1] + was[3] - g_win[1]; }
+        if (mode & BOTTOM) g_win[3] = fminf(was[3] + dy, H - was[1]);
     }
     g_win[2] = fminf(fmaxf(g_win[2], 360), W); g_win[3] = fminf(fmaxf(g_win[3], 240), H);      /* never smaller than usable, never outside */
     g_win[0] = fmaxf(0, fminf(g_win[0], W - g_win[2])); g_win[1] = fmaxf(0, fminf(g_win[1], H - g_win[3]));

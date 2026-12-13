@@ -282,19 +282,28 @@ void h_archive_unload(Ctx *c) {
 /* The job system's try-to-run-one-job f_71007a91e0 (own queue, global queue). Its results: 1 and 5 after it ran a job,
  * 0 for empty queues, and 2, 4, 6, -6 or (limit << 3) | 4 when it ran nothing because the head entry is a group marker
  * that is not ready yet. Its callers (0x71007a4354, 0x71007a9184, 0x71007a963c, 0x71007a9d0c) try again at once for any
- * non-zero result and wait on their own for 0. So an even, non-zero result is a poll for work another worker is doing,
- * and back-to-back polls back off (os_threads.c os_idle_poll) instead of spinning a whole host core (Linux high CPU temps). */
+ * non-zero result and wait on their own for 0 (that stays a spin: the 30 fps pace is kept by it, and sleeping
+ * made it uneven). So an even, non-zero result is a poll for work another worker is doing, and it sleeps until a job is
+ * done (os_threads.c os_job_wait) instead of spinning a whole host core. */
 void f_71007a91e0(Ctx *c);
-void os_idle_poll(void);
+uint32_t os_job_seq(void);
+void os_job_wait(uint32_t seq);
+void os_job_done(void);
 void h_job_try(Ctx *c) {
+    uint32_t seq = os_job_seq();
     f_71007a91e0(c);
-    if (c->x[0] && !(c->x[0] & 1)) os_idle_poll();
+    if (c->x[0] & 1) os_job_done();
+    else if (c->x[0]) os_job_wait(seq);
 }
 
 /* JobGroup wait f_71007a9b90's last spin (patched in at 0x71007a9d4c, dump2native/src/game.cpp patches()): every job of the group
  * x19 is taken and the waiter waits for its pending count (+8) to reach 0 while the other workers finish them. The
- * console spins on its own core here; the same wait with the idle backoff. */
+ * console spins on its own core here; the same wait, asleep. */
 void h_group_wait(Ctx *c) {
     const volatile uint32_t *pending = (const volatile uint32_t *)(uintptr_t)(c->x[19] + 8);
-    while (__atomic_load_n(pending, __ATOMIC_ACQUIRE)) os_idle_poll();
+    for (;;) {
+        uint32_t seq = os_job_seq();
+        if (!__atomic_load_n(pending, __ATOMIC_ACQUIRE)) return;
+        os_job_wait(seq);
+    }
 }
