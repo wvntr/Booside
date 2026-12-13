@@ -152,7 +152,7 @@ void sdk_dispatch(Ctx *c, uint64_t addr) {
             uint64_t off;
             const char *n = sdk_name_of(addr, &off);
             printf("\nsdklift: lifted SDK code (f_%llx) calls SDK address %llx (%s+0x%llx) through a pointer, and that function was not lifted.\n"
-                   "Add `addr %llx` to sdklift_roots.txt and run `hlbuild setup --from tables`.\n",
+                   "Add `addr %llx` to sdklift_roots.txt and run `dump2native setup --from tables`.\n",
                    (unsigned long long)c->fn, (unsigned long long)(addr - SDK_BASE), n, (unsigned long long)off, (unsigned long long)(addr - SDK_BASE));
             guest_trap("indirect call to an SDK function that was not lifted", addr);
         }

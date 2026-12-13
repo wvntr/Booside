@@ -1,4 +1,4 @@
-// `hlbuild setup`: from a fresh clone and YOUR OWN dump to a runnable build, on Linux and Windows. The launcher follows
+// `dump2native setup`: from a fresh clone and YOUR OWN dump to a runnable build, on Linux and Windows. The launcher follows
 // the step lines, build/setup_state.json and build/logs/; every step runs inside this program. The dump is one folder:
 // exefs/ (main, sdk, subsdk1, rtld, main.npdm: plain NSO files of the build in VERSION) and romfs/ (*.pkz, movie/).
 // Steps, resumable (a finished one is skipped; --from <step> repeats it and the rest; dump2native/README.md "Steps"):

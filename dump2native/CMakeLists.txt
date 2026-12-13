@@ -1,6 +1,6 @@
-# hlbuild: turns your own dump of the game into a runnable build. C++20, standard library and third_party/ only.
+# dump2native: turns your own dump of the game into a runnable build. C++20, standard library and third_party/ only.
 cmake_minimum_required(VERSION 3.20)
-project(hlbuild C CXX)
+project(dump2native C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -20,7 +20,7 @@ file(READ ${HL_FPS_FILE} HL_FPS_TEXT)
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/gen/fps_counters_data.inc "R\"HLDATA(${HL_FPS_TEXT})HLDATA\"")
 
 file(GLOB HL_SOURCES CONFIGURE_DEPENDS src/*.cpp)
-add_executable(hlbuild ${HL_SOURCES})
-target_include_directories(hlbuild PRIVATE src third_party ${CMAKE_CURRENT_BINARY_DIR}/gen)
+add_executable(dump2native ${HL_SOURCES})
+target_include_directories(dump2native PRIVATE src third_party ${CMAKE_CURRENT_BINARY_DIR}/gen)
 find_package(Threads REQUIRED)
-target_link_libraries(hlbuild PRIVATE Threads::Threads zstd_dec)
+target_link_libraries(dump2native PRIVATE Threads::Threads zstd_dec)

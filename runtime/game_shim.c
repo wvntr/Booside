@@ -49,7 +49,7 @@ void sdk_longjmp(Ctx *c) { host.sdk_longjmp(c); }
 void os_idle_poll(void) { host.os_idle_poll(); }
 #endif
 #ifdef HL_GAME_NOSTDLIB
-/* [witchtime] game.dll as hlbuild links it on the player's PC: without the C runtime's start-up code (-nostdlib), so its
+/* [witchtime] game.dll as dump2native links it on the player's PC: without the C runtime's start-up code (-nostdlib), so its
  * entry point is this; nothing in it needs initialising (no constructors, no thread-local data) */
 int __stdcall DllMainCRTStartup(void *module, unsigned long reason, void *reserved) {
     (void)module; (void)reason; (void)reserved;

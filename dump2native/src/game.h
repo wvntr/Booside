@@ -1,4 +1,4 @@
-// The game this checkout builds: what hlbuild knows about one game only. The dump it accepts, the addresses the lifter
+// The game this checkout builds: what dump2native knows about one game only. The dump it accepts, the addresses the lifter
 // patches or sends to host functions (../runtime/game_shim_eh.c), and the runtime sources only this game needs.
 //
 // Luigi's Mansion 3.

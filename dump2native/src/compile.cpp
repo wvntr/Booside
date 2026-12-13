@@ -388,9 +388,9 @@ void run_step(const std::string& repo, const std::string& clang, Target t, size_
     flags.push_back("-I"); flags.push_back(gen);
     // [lm3] the game is compiled on the PC that plays it: with FMA3 here, the lifted fmaf (NEON fmla: four a lane) is the
     // instruction instead of a call into game_shim.c's fmaf (11 % of the three game threads in the lobby, lprof
-    // 2026-11-12). The same result bit for bit. HLBUILD_NO_FMA=1: a game library that also runs on a CPU without FMA3.
+    // 2026-11-12). The same result bit for bit. DUMP2NATIVE_NO_FMA=1: a game library that also runs on a CPU without FMA3.
     // shortcut: such a library copied to a CPU without FMA3 stops with an illegal instruction; check at start if builds get shared.
-    if (cpu_has_fma() && !std::getenv("HLBUILD_NO_FMA")) flags.push_back("-mfma");
+    if (cpu_has_fma() && !std::getenv("DUMP2NATIVE_NO_FMA")) flags.push_back("-mfma");
     Cfg c;
     c.target = t;
     c.clang = clang;

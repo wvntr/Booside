@@ -4,7 +4,7 @@
 //
 // The runtime holds nothing from the dump: the few values it needs from it (runtime/split) are data in game.so
 // (runtime/hl_tables.c, with gen/sdkdata.c and gen/sdklift_gen.c). So a release ships the runtime prebuilt (prebuilt/,
-// made by `hlbuild runtime` in CI) and the player's PC only compiles the tables and links game.so, with no system
+// made by `dump2native runtime` in CI) and the player's PC only compiles the tables and links game.so, with no system
 // headers or libraries (runtime/freestanding). A checkout without prebuilt/, or whose runtime sources changed since,
 // builds the runtime here, against the system's SDL3, FFmpeg, glslang and GL.
 //
@@ -44,7 +44,7 @@ std::string sources_hash(const fs::path& repo);
 void build_runtime(const fs::path& repo, const std::string& clang, Target t, const compile::EnvFn& env, const fs::path& out, const fs::path& objdir,
                    const fs::path& install_inc, const compile::Log& log); // throws Error
 
-// `hlbuild runtime --out <dir>` (CI): the runtime of a release, and its manifest.json
+// `dump2native runtime --out <dir>` (CI): the runtime of a release, and its manifest.json
 void make_prebuilt(const fs::path& repo, const std::string& clang, Target t, const fs::path& out, const compile::Log& log);
 
 // `f` out of the way: deleted, or, when a running process has it loaded, moved to <its folder>/old/. True: it was moved

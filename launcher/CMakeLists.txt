@@ -1,4 +1,4 @@
-# The launcher. Builds the game from the player's dump (hlbuild setup) and plays it in the same window
+# The launcher. Builds the game from the player's dump (dump2native setup) and plays it in the same window
 # (build/libhotelluigi.so). SDL3 + RmlUi on SDL's GPU API; Linux, Windows (llvm-mingw) and macOS (the game runs as
 # build/booside-runtime there, as on Windows).
 #

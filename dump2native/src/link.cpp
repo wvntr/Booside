@@ -34,7 +34,7 @@ static const std::vector<std::string> MAC_LIBS = {"-lSDL3", "-framework", "OpenG
 // Windows: SDL3, FFmpeg (movies), and the system's libraries (Media Foundation for the album's clips, waveOut)
 static const std::vector<std::string> WIN_LIBS = {"-lSDL3", "-lavformat", "-lavcodec", "-lswscale", "-lswresample", "-lavutil", "-luser32", "-lgdi32", "-lwinmm", "-lmfplat",
                                                   "-lmfreadwrite", "-lmfuuid", "-lole32", "-lshlwapi", "-lopengl32", "-lws2_32", "-ladvapi32", "-luuid"};
-// the shader compiler shim's glslang: the system's shared libraries; HLBUILD_GLSLANG_LIBS replaces it (CI: a static glslang)
+// the shader compiler shim's glslang: the system's shared libraries; DUMP2NATIVE_GLSLANG_LIBS replaces it (CI: a static glslang)
 static const char* const GLSLANG_LIBS = "-lglslang -lglslang-default-resource-limits";
 // what game.dll exports to booside-runtime.exe (runtime/split, gen/sdkdata.c, gen/sdklift_gen.c, game_shim_eh.c): the
 // functions, then the data. A name the runtime uses and this list lacks fails the runtime's link (CI), not the player's.
@@ -50,7 +50,7 @@ static const std::vector<std::string> GAME_EXPORT_DATA = {
 // the UCRT's import library (mingw-w64's), which game.dll links against on the player's PC
 static const char* const UCRT_IMPLIB = "libucrtbase.a";
 
-// what `hlbuild runtime` makes (with the libraries it was linked against copied beside it beforehand); the .o and .a
+// what `dump2native runtime` makes (with the libraries it was linked against copied beside it beforehand); the .o and .a
 // files are inputs of the player's link, not copied into build/
 static std::vector<std::string> runtime_files(Target t) {
     switch (t) {
@@ -182,7 +182,7 @@ std::string game_def() {
 void fail_log(const compile::Log& log, const std::string& out, size_t n) { log(tail(lossy(out), n)); }
 
 std::string glslang_libs() {
-    const char* e = std::getenv("HLBUILD_GLSLANG_LIBS");
+    const char* e = std::getenv("DUMP2NATIVE_GLSLANG_LIBS");
     return e ? e : GLSLANG_LIBS;
 }
 
@@ -292,7 +292,7 @@ void build_runtime_windows(const fs::path& repo, const Clang& cl, const std::vec
     r = cl.run_args(a);
     log(format("booside-runtime.exe: link exit {}", r.code.value_or(-1)));
     if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 6000); throw Error("booside-runtime.exe did not link"); }
-    // 5. the shader compiler shim, which the program loads beside it; HLBUILD_GLSLANG_LIBS: a static glslang (CI)
+    // 5. the shader compiler shim, which the program loads beside it; DUMP2NATIVE_GLSLANG_LIBS: a static glslang (CI)
     fs::path dll = out / "hl_glslang.dll";
     make_way(dll);
     a = {"-shared", "-O2", "-w", "-I", s(rt), s(rt / "vk_glslang_shim.c")};

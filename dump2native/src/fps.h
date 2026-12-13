@@ -1,7 +1,7 @@
 // Frame rates above 60 (Witch Time's docs/STATUS.md, "Frame rates above 60"): the game's per-frame accumulations, found by
 // their form in the machine code. A site is a load of a field, an add or subtract on the loaded value (an immediate, a
 // register, a float register) and a store of the result to the same field ([Xn + off]), in straight-line code (a
-// conditional branch between them is allowed) with Xn unchanged. The census (HLBUILD_FPS_CENSUS=1 at lift time, then a
+// conditional branch between them is allowed) with Xn unchanged. The census (DUMP2NATIVE_FPS_CENSUS=1 at lift time, then a
 // run with HL_FPS_CENSUS=<file>, at 60 and at above 60) records what each visit adds: a site that adds as much per
 // visit at 120 as at 60 is frame-locked; one that adds half as much takes the frame's time already. Many sites are
 // not timers (loop counters in memory, reference counts): the frame-locked ones are read one by one.
@@ -47,7 +47,7 @@ std::optional<int64_t> cond_target(uint32_t w, int64_t pc);
 // every counter site of the function [entry, end)
 std::vector<Site> sites(const Image& im, int64_t entry, int64_t end);
 
-// HLBUILD_FPS_CENSUS=1 at lift time: every site's store reports its site, field and the value stored first
+// DUMP2NATIVE_FPS_CENSUS=1 at lift time: every site's store reports its site, field and the value stored first
 // (lm3/runtime/game_shim_eh.c fps_census; a test build: the normal lift writes the files back)
 bool census_on();
 

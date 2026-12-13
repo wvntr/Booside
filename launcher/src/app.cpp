@@ -229,13 +229,13 @@ double folder_bytes(const std::string& dir)
 	return used;
 }
 
-// why BuildRunner::start failed: a checkout where hlbuild was never built is told how to build it
+// why BuildRunner::start failed: a checkout where dump2native was never built is told how to build it
 const char* start_error(const std::string& repo)
 {
 	return build_command(repo, "setup").empty() ? NO_BUILD_TOOL : "The build tool cannot be started.";
 }
 
-// The vendors' upscaler files: hlbuild runtimes downloads them, once the player pressed Get DLSS / Get FSR 4 / Get XeSS under the
+// The vendors' upscaler files: dump2native runtimes downloads them, once the player pressed Get DLSS / Get FSR 4 / Get XeSS under the
 // licence the Upscaling tab names, in the background; one download at a time. gen counts its changes for tick().
 struct VendorFetch {
 	std::mutex m;
@@ -1483,7 +1483,7 @@ void App::refresh_settings()
 	for (const char* v : {"tex_note", "tex_action", "tex_remove", "tex_switch"})
 		model.DirtyVariable(v);
 
-	// DLSS on Windows and Linux, FSR 4 and XeSS on Windows (hlbuild runtimes has their files), where the game looks (game_has)
+	// DLSS on Windows and Linux, FSR 4 and XeSS on Windows (dump2native runtimes has their files), where the game looks (game_has)
 	VendorFetch& vf = vendor_fetch();
 	int gen;    // taken before the files are looked at: a download ending after that is shown at the next tick
 	{
@@ -1673,13 +1673,13 @@ static std::string extension(const std::string& path)
 	return ext;
 }
 
-// a .nup as the dump: unencrypted, so hlbuild unpacks it without keys (its update in it, or in a second .nup)
+// a .nup as the dump: unencrypted, so dump2native unpacks it without keys (its update in it, or in a second .nup)
 static bool nup_path(const std::string& path)
 {
 	return extension(path) == ".nup";
 }
 
-// a package as the dump: the game's .nup, or its .xci or .nsp, which hlbuild unpacks with the player's keys
+// a package as the dump: the game's .nup, or its .xci or .nsp, which dump2native unpacks with the player's keys
 static bool package_path(const std::string& path)
 {
 	const std::string ext = extension(path);
@@ -1712,7 +1712,7 @@ void App::browse(const std::string& what)
 		SDL_ShowOpenFolderDialog(got, ask, window, at, false);
 }
 
-// the dump for hlbuild setup: the folder, or the package with its update and keys
+// the dump for dump2native setup: the folder, or the package with its update and keys
 std::vector<std::string> App::dump_args() const
 {
 	std::vector<std::string> args = {"--dump", dump};
@@ -1852,7 +1852,7 @@ void App::tick()
 			modified |= t.find("--accept-modified") != std::string::npos || t.rfind("warning:", 0) == 0;
 			if (t.find("--accept-modified") != std::string::npos)    // the command-line advice; the switch above is the launcher's way
 				t = "The dump differs from the supported version. Turn on \"Use a modified dump\" to build it anyway.";
-			if (!t.empty() && t.rfind("setup:", 0) != 0 && t.rfind("Start the game:", 0) != 0)    // hlbuild's closing lines are not checks
+			if (!t.empty() && t.rfind("setup:", 0) != 0 && t.rfind("Start the game:", 0) != 0)    // dump2native's closing lines are not checks
 				checks.push_back({t, "", "done"});
 		}
 		if (modified && !dump_modified)
@@ -1890,8 +1890,8 @@ void App::tick()
 					build_error += (build_error.empty() ? "" : " ") + l.substr(std::min(l.size(), l.find_first_not_of(' ')));
 				after |= l.find("FAILED") != std::string::npos;
 			}
-			for (const std::string& l : runner.lines)       // else hlbuild's own reason (its die(): "hlbuild: ..."), as the textures fail
-				if (const size_t at = l.find("hlbuild: "); build_error.empty() && at != std::string::npos)
+			for (const std::string& l : runner.lines)       // else dump2native's own reason (its die(): "dump2native: ..."), as the textures fail
+				if (const size_t at = l.find("dump2native: "); build_error.empty() && at != std::string::npos)
 					build_error = l.substr(at + 9);
 			if (build_error.empty())
 				build_error = !built_game ? "The texture conversion was stopped. Settings goes on with it."
@@ -1899,7 +1899,7 @@ void App::tick()
 		}
 		else if (built_game)
 			std::ofstream(paths.build + "/" BUILT_VERSION, std::ios::binary) << HL_VERSION;
-		else                                         // #158: made, but without the files that do not decode: hlbuild's warning
+		else                                         // #158: made, but without the files that do not decode: dump2native's warning
 			for (const std::string& l : runner.lines)
 				if (const size_t at = l.find("warning: "); at != std::string::npos)
 					build_error = l.substr(at + 9);

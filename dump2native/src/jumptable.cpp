@@ -12,7 +12,7 @@ static const uint64_t MAX_ENTRIES = 4096;
 static const uint64_t W = 0xffffffffull;
 
 bool on() {
-    static const bool v = [] { const char* e = std::getenv("HLBUILD_JUMP_TABLES"); return !e || std::string(e) != "0"; }();
+    static const bool v = [] { const char* e = std::getenv("DUMP2NATIVE_JUMP_TABLES"); return !e || std::string(e) != "0"; }();
     return v;
 }
 

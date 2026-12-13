@@ -521,7 +521,7 @@ void lift_main(const Image& im, const fs::path& outdir, const Log& log) {
     if (fps::census_on()) {
         // the census build: every counter site reports its store (lm3/runtime/game_shim_eh.c), and the list of the sites
         f += "void fps_census(Ctx *c, uint64_t site, uint64_t field, uint64_t v, int code);\n";
-        std::string t = "# store function load op kind field (lifter/fps.rs; HLBUILD_FPS_CENSUS=1)\n";
+        std::string t = "# store function load op kind field (lifter/fps.rs; DUMP2NATIVE_FPS_CENSUS=1)\n";
         auto signed_ = [](int64_t v) { return (v >= 0 ? "+" : "") + std::to_string(v); };
         for (int64_t a : all_funcs) {
             if (a >= im.orig_text_end()) continue;
@@ -569,7 +569,7 @@ void lift_main(const Image& im, const fs::path& outdir, const Log& log) {
     for (int64_t lp : info.pads) if (!first.count(lp)) missing++;
     log(format("functions: {}   files: {} ({} rewritten)   instructions: {}   not translated: {}   ({:.0f}s)", all_funcs.size(), files.size(), changed, total, bad, el()));
     log(format("jump tables: {} of {} br sites decoded; {} of {} functions with a br switch over their tables' targets only, {} keep every instruction{}; flags {}",
-               jt[1], jt[0], jt[3], jt[2], jt[2] - jt[3], jumptable::on() ? "" : " (HLBUILD_JUMP_TABLES=0)", local_flags() ? "in locals" : "on Ctx (HLBUILD_NZCV_LOCAL=0)"));
+               jt[1], jt[0], jt[3], jt[2], jt[2] - jt[3], jumptable::on() ? "" : " (DUMP2NATIVE_JUMP_TABLES=0)", local_flags() ? "in locals" : "on Ctx (DUMP2NATIVE_NZCV_LOCAL=0)"));
     log(format("resume entries: {} landing pads ({} pads of the tables are in no lifted function), {} functions through nro_catch_call", first.size(), missing, catchers.size()));
 }
 

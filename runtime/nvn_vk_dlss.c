@@ -8,7 +8,7 @@
  * GPU, no DLL, an old driver, a failed call) fsr_run goes on with FSR's passes and nothing else changes.
  *
  * nvngx_dlss.dll is beside booside(.exe) (the folder above this program's) or beside this program: the
- * launcher's Get DLSS puts NVIDIA's pinned copy there (hlbuild runtimes), or the player puts their own.
+ * launcher's Get DLSS puts NVIDIA's pinned copy there (dump2native runtimes), or the player puts their own.
  * Windows (and Proton, which provides nvngx.dll) and Linux: there the NVIDIA driver's NGX runtime is libnvidia-ngx.so.1,
  * with the same NVSDK_NGX_VULKAN_* entry points, and the player's DLSS file is the SDK's libnvidia-ngx-dlss.so.<version>,
  * in the same two folders. Its parameter interface is the same C++ class, laid out by the Itanium C++ ABI there: each

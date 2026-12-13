@@ -4,7 +4,7 @@
  * Ivy Bridge). Only game_shim.c and the game's host code (lm3_imports.c) include this: the lifted files do not, so nobody's
  * game compiles again for it.
  *
- * Self-test (CI runs it, hlbuild.yml): clang -O1 -DSOFT_FMAF_TEST -x c runtime/soft_fmaf.h -o t && ./t */
+ * Self-test (CI runs it, dump2native.yml): clang -O1 -DSOFT_FMAF_TEST -x c runtime/soft_fmaf.h -o t && ./t */
 #ifndef HL_SOFT_FMAF_H
 #define HL_SOFT_FMAF_H
 #if defined(__x86_64__)

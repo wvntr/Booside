@@ -1,4 +1,4 @@
-/* #54: the pack of BC7 textures `hlbuild textures` makes from the game's ASTC textures. docs in tex_pack.c */
+/* #54: the pack of BC7 textures `dump2native textures` makes from the game's ASTC textures. docs in tex_pack.c */
 #ifndef TEX_PACK_H
 #define TEX_PACK_H
 #include <stddef.h>

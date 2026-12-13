@@ -1,6 +1,6 @@
-// `hlbuild runtimes --accept-licenses nvidia,amd,intel`: the vendors' upscaler files, which Hotel Luigi never commits or ships
+// `dump2native runtimes --accept-licenses nvidia,amd,intel`: the vendors' upscaler files, which Hotel Luigi never commits or ships
 // (NOTICE.md), downloaded on the player's PC once the player accepted that vendor's licence (the launcher's Get DLSS /
-// Get FSR 4 / Get XeSS, which pass the flag to `hlbuild setup` through `booside --prepare`).
+// Get FSR 4 / Get XeSS, which pass the flag to `dump2native setup` through `booside --prepare`).
 // Each file comes from its vendor's GitHub repository at one pinned commit, is checked against its SHA-256 and goes in
 // the folder above the build's booside-runtime (layout::data_root: the install folder, or the data folder when the
 // install is read-only): where runtime/nvn_vk_dlss.c, nvn_vk_fsr4.c, nvn_vk_xess.c and nvn_vk_fg.c look first. A file already there
@@ -25,7 +25,7 @@ std::vector<Vendor> parse_list(const std::string& text);
 // The vendors' files in `root` (the install folder); throws Error with the first vendor that failed, and why. Another
 // vendor's failure does not stop the rest.
 void fetch(const fs::path& root, const std::vector<Vendor>& vendors, const Say& say);
-// hlbuild runtimes --accept-licenses <nvidia,amd,intel> [--repo <folder>]
+// dump2native runtimes --accept-licenses <nvidia,amd,intel> [--repo <folder>]
 int main(const fs::path& repo, const std::vector<std::string>& args);
 
 } // namespace hl::runtimes

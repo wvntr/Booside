@@ -181,8 +181,8 @@ jobs:
           cmake --build build/launcher
           ls -la build/booside.exe booside.exe
 
-      # hlbuild twice: for this runner (it builds the runtime below) and for Windows (what players run)
-      - name: hlbuild
+      # dump2native twice: for this runner (it builds the runtime below) and for Windows (what players run)
+      - name: dump2native
         run: |
           cmake -S dump2native -B dump2native/build-cpp -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build dump2native/build-cpp
@@ -221,8 +221,8 @@ jobs:
           export LLVM_ROOT="$RUNNER_TEMP/llvm-mingw"
           export CPATH="$RUNNER_TEMP/sdl3/include:$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/vulkan-headers/include:$RUNNER_TEMP/glslang/include"
           export LIBRARY_PATH="$RUNNER_TEMP/sdl3/lib:$RUNNER_TEMP/ffmpeg/lib"
-          export HLBUILD_GLSLANG_LIBS="$(echo "$RUNNER_TEMP"/glslang/lib/*.a) -static -lc++"
-          HL_VERSION="${{ steps.version.outputs.version }}" dump2native/build-cpp/hlbuild runtime --out prebuilt --target windows
+          export DUMP2NATIVE_GLSLANG_LIBS="$(echo "$RUNNER_TEMP"/glslang/lib/*.a) -static -lc++"
+          HL_VERSION="${{ steps.version.outputs.version }}" dump2native/build-cpp/dump2native runtime --out prebuilt --target windows
           llvm-strip prebuilt/hl_glslang.dll
           llvm-readobj --coff-imports prebuilt/booside-runtime.exe | grep 'Name:' | sort -u
           ls -la prebuilt
@@ -236,7 +236,7 @@ jobs:
           (cd "$p" && rm -rf $TRIM)
           cp booside.exe "$p/"
           cp build/booside.exe "$RUNNER_TEMP/sdl3/bin/SDL3.dll" "$RUNNER_TEMP/libusb/bin/libusb-1.0.dll" "$p/build/"
-          cp dump2native/build-cpp-win/hlbuild.exe "$p/build/"
+          cp dump2native/build-cpp-win/dump2native.exe "$p/build/"
           llvm-strip "$p/build/booside.exe" "$p/build/SDL3.dll" "$p/build/libusb-1.0.dll" "$p/booside.exe"
           cp -a prebuilt "$p/prebuilt"
           cp -a "$RUNNER_TEMP/llvm-win" "$p/deps/llvm"

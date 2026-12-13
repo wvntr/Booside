@@ -6,7 +6,7 @@
 // can be read-only (a mounted AppImage): <data>/targets/, <data>/build/ with the tables in <data>/build/gen/, and
 // <data>/config/ and <data>/mods/ (data_root). Without one, all of it stays in the checkout as before.
 //
-// shortcut: one program per hlbuild process at a time (set_program before the steps); pass it down if two must build at once
+// shortcut: one program per dump2native process at a time (set_program before the steps); pass it down if two must build at once
 #pragma once
 #include "util.h"
 #include <array>

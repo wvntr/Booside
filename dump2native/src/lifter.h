@@ -97,7 +97,7 @@ private:
     std::string simd(uint32_t w);
 };
 
-// HLBUILD_NZCV_LOCAL=0: the flags stay on Ctx (c->N..V), as before
+// DUMP2NATIVE_NZCV_LOCAL=0: the flags stay on Ctx (c->N..V), as before
 bool local_flags();
 
 using OnUnimpl = std::function<std::optional<std::string>(uint32_t, const std::string&)>;

@@ -1,6 +1,6 @@
 // The player's Nintendo Switch packages, read with their own keys: an .xci (game card) or .nsp (eShop) of the game and
 // the .nsp of its update (or a merged .nsp/.xci containing both base and update), unpacked to the exefs/ and romfs/
-// folders the rest of `setup` takes (hlbuild setup --dump <file> [--update <file>] --keys <prod.keys>). Only what that
+// folders the rest of `setup` takes (dump2native setup --dump <file> [--update <file>] --keys <prod.keys>). Only what that
 // needs: PFS0 and HFS0 containers, NCA3 headers (AES-XTS), the key area or a ticket's title key (AES-ECB), sections in
 // AES-CTR, the update's RomFS through its BKTR tables (AES-CTR-EX, and the relocation table onto the game's own RomFS),
 // and the RomFS file tree. Layouts as hactool (github.com/SciresM/hactool) reads them. No keys are shipped or kept: the

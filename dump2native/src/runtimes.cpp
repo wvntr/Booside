@@ -202,12 +202,12 @@ int main(const fs::path& repo, const std::vector<std::string>& args) {
         try {
             for (Vendor x : parse_list(*list)) if (std::find(vendors.begin(), vendors.end(), x) == vendors.end()) vendors.push_back(x);
         } catch (const Error& e) {
-            std::fprintf(stderr, "hlbuild runtimes: %s\n", e.what());
+            std::fprintf(stderr, "dump2native runtimes: %s\n", e.what());
             return 2;
         }
     }
     if (vendors.empty()) {
-        std::fprintf(stderr, "usage: hlbuild runtimes --accept-licenses <nvidia,amd,intel> [--repo <folder>]\n");
+        std::fprintf(stderr, "usage: dump2native runtimes --accept-licenses <nvidia,amd,intel> [--repo <folder>]\n");
         return 2;
     }
     try { fetch(layout::data_root(repo), vendors, [](const std::string& l) { std::puts(l.c_str()); }); }

@@ -90,7 +90,7 @@ bool file_exists(const std::string& path)
 
 std::vector<std::string> build_command(const std::string& repo, const std::string& command)
 {
-	for (const std::string& exe : {repo + "/build/hlbuild" HL_EXE, repo + "/dump2native/build-cpp/hlbuild" HL_EXE})
+	for (const std::string& exe : {repo + "/build/dump2native" HL_EXE, repo + "/dump2native/build-cpp/dump2native" HL_EXE})
 		if (is_program(exe))
 			return {exe, command, "--repo", repo};
 	return {};
@@ -139,7 +139,7 @@ Paths Paths::find(const char* argv0)
 	const char* data = std::getenv("HL_DATA");
 	p.data = data && data[0] ? std::filesystem::absolute(data).generic_string() : p.fixed ? user_data_dir() : p.repo;
 	if (p.data != p.repo)
-	{                                            // hlbuild, the game and the launcher started again all take it from here
+	{                                            // dump2native, the game and the launcher started again all take it from here
 		set_env("HL_DATA", p.data, true);
 		std::error_code ec;
 		std::filesystem::create_directories(p.data + "/config", ec);

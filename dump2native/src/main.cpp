@@ -1,4 +1,4 @@
-// hlbuild: from your own dump to a runnable build. Commands are ported one by one from the Rust tool.
+// dump2native: from your own dump to a runnable build. Commands are ported one by one from the Rust tool.
 #include <algorithm>
 #include "layout.h"
 #include "compile.h"
@@ -54,7 +54,7 @@ static int mods_command(const std::vector<std::string>& args) {
             size_t n = pchtxt::apply(elf, mods, [](const std::string& l) { std::puts(l.c_str()); });
             write_file(rest[3], elf);
             std::printf("%zu bytes patched -> %s\n", n, rest[3].c_str());
-        } else die("usage: hlbuild <command>\n  setup        the whole build from your dump (what the launcher runs)\n  runtimes     download the optional upscalers (DLSS, FSR 4, XeSS)\n  runtime      build the prebuilt runtime\n  tables, lift, compile, link, nso2elf, mods-tree, mods-apply, nvn-procs, lift-words, sha256: single steps");
+        } else die("usage: dump2native <command>\n  setup        the whole build from your dump (what the launcher runs)\n  runtimes     download the optional upscalers (DLSS, FSR 4, XeSS)\n  runtime      build the prebuilt runtime\n  tables, lift, compile, link, nso2elf, mods-tree, mods-apply, nvn-procs, lift-words, sha256: single steps");
     } catch (const pchtxt::ModError& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
@@ -63,7 +63,7 @@ static int mods_command(const std::vector<std::string>& args) {
 }
 
 [[noreturn]] static void die(const std::string& msg) {
-    std::fprintf(stderr, "hlbuild: %s\n", msg.c_str());
+    std::fprintf(stderr, "dump2native: %s\n", msg.c_str());
     std::exit(1);
 }
 
@@ -138,7 +138,7 @@ static int run(std::vector<std::string> args) {
         return 0;
     }
     if (cmd == "runtime") {
-        // the prebuilt runtime of a release (CI): hlbuild runtime --out <dir> [--repo <dir>] [--target windows]
+        // the prebuilt runtime of a release (CI): dump2native runtime --out <dir> [--repo <dir>] [--target windows]
         fs::path repo = repo_root(args);
         auto it = std::find(args.begin(), args.end(), "--out");
         if (it == args.end() || it + 1 == args.end()) die("runtime: --out <dir>");
@@ -168,7 +168,7 @@ static int run(std::vector<std::string> args) {
         std::puts(sha256_file(args[1]).c_str());
         return 0;
     }
-    die(cmd.empty() ? "usage: hlbuild <command>\n  setup        the whole build from your dump (what the launcher runs)\n  runtimes     download the optional upscalers (DLSS, FSR 4, XeSS)\n  runtime      build the prebuilt runtime\n  tables, lift, compile, link, nso2elf, mods-tree, mods-apply, nvn-procs, lift-words, sha256: single steps" : "unknown command '" + cmd + "'");
+    die(cmd.empty() ? "usage: dump2native <command>\n  setup        the whole build from your dump (what the launcher runs)\n  runtimes     download the optional upscalers (DLSS, FSR 4, XeSS)\n  runtime      build the prebuilt runtime\n  tables, lift, compile, link, nso2elf, mods-tree, mods-apply, nvn-procs, lift-words, sha256: single steps" : "unknown command '" + cmd + "'");
 }
 
 int main(int argc, char** argv) {

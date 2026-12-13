@@ -34,7 +34,7 @@ _ZN2nn3hid23VibrationNodeConnectionD1Ev
 _ZN2nn7friends12UserPresence5ClearEv
 _ZN2nn2os21SdkRecursiveMutexType10InitializeEv
 
-# [witchtime] NVN texture storage rules (runtime/nvn_sdk.c), by name from the sdk's proc table (dump2native/src/nvn_procs.rs, `hlbuild nvn-procs`), and the
+# [witchtime] NVN texture storage rules (runtime/nvn_sdk.c), by name from the sdk's proc table (dump2native/src/nvn_procs.rs, `dump2native nvn-procs`), and the
 # GPU memory-kind chooser they end in: NvRmGpuDeviceChooseKind -> NvRmNvgpuDevice +0x30 (the HAL object) -> the GM200 HAL's
 # kind method +0x90 and the methods it calls (Witch Time's docs/RE_NOTES.md section 6).
 nvn nvnTextureBuilderGetStorageSize

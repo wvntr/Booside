@@ -1,5 +1,5 @@
 // What the build makes differs between Linux, Windows and macOS: the file names, the compiler's target and the runtime's
-// libraries. The player's build is always for the system it runs on; `hlbuild compile / link / runtime --target windows`
+// libraries. The player's build is always for the system it runs on; `dump2native compile / link / runtime --target windows`
 // makes the Windows files elsewhere too (CI builds the Windows runtime on Linux with llvm-mingw). macOS (Apple silicon)
 // is built on a Mac only, with Apple's clang and linker.
 #pragma once

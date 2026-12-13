@@ -19,7 +19,7 @@ __declspec(dllexport) void game_eh_bind(void (*catch_call)(Ctx *, void (*)(Ctx *
 }
 
 /* Host versions of game functions go here: the lifter sends the direct calls of an address listed in HOST_OVERRIDES
- * (../hlbuild/mod.rs) to h_<name>(Ctx *c), defined in this file, and so does the function table (calls through a pointer). */
+ * (../dump2native/mod.rs) to h_<name>(Ctx *c), defined in this file, and so does the function table (calls through a pointer). */
 
 /* graphics.ini aspect_ratio (the 21:9 mod, built in; RECOMPS_ASPECT from gfx_options.c): main's screen-shape function
  * (0x67be0: the screen's width / height) answers the shape asked for. The game's own function still runs: its first

@@ -20,7 +20,7 @@
 
 namespace hl::lifter::jumptable {
 
-bool on(); // HLBUILD_JUMP_TABLES=0: every dispatch lists every instruction, as before
+bool on(); // DUMP2NATIVE_JUMP_TABLES=0: every dispatch lists every instruction, as before
 
 // (br sites, decoded sites, the dispatch's cases when every site decoded)
 struct Tables {

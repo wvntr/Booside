@@ -15,7 +15,7 @@
 
 double now_seconds() { return double(SDL_GetTicksNS()) * 1e-9; }
 
-// where hlbuild writes: the data folder (Paths::find sets HL_DATA when there is one), else the checkout
+// where dump2native writes: the data folder (Paths::find sets HL_DATA when there is one), else the checkout
 std::string BuildRunner::build_dir() const
 {
 	const char* d = std::getenv("HL_DATA");
@@ -87,7 +87,7 @@ bool BuildRunner::start(const std::string& repo_dir, const std::vector<std::stri
 void BuildRunner::stop()
 {
 #ifdef _WIN32
-	child.stop();                            // the build's job: hlbuild and the compilers it started
+	child.stop();                            // the build's job: dump2native and the compilers it started
 #else
 	if (pid > 0)
 		kill(-pid, SIGTERM);

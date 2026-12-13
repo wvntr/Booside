@@ -133,7 +133,7 @@ void run_update(Paths paths, std::string tag, std::string url, std::string sha25
 	if (code)
 		return set(State::failed, "Download failed: " + (out.empty() ? "is curl installed?" : out));
 	set(State::working, "Checking " + tag + "...");
-	std::string got = run_capture({paths.bin + "/hlbuild" HL_EXE, "sha256", archive}, paths.bin, &code).substr(0, 64);
+	std::string got = run_capture({paths.bin + "/dump2native" HL_EXE, "sha256", archive}, paths.bin, &code).substr(0, 64);
 	if (code || got != sha256)
 		return set(State::failed, "The download is damaged (checksum mismatch); try again");
 	set(State::working, "Unpacking " + tag + "...");
@@ -169,7 +169,7 @@ void run_update_appimage(Paths paths, std::string tag, std::string url, std::str
 		return set(State::failed, "Download failed: " + (out.empty() ? "is curl installed?" : out));
 	}
 	set(State::working, "Checking " + tag + "...");
-	std::string got = run_capture({paths.bin + "/hlbuild" HL_EXE, "sha256", tmp}, paths.bin, &code).substr(0, 64);
+	std::string got = run_capture({paths.bin + "/dump2native" HL_EXE, "sha256", tmp}, paths.bin, &code).substr(0, 64);
 	if (code || got != sha256)
 	{
 		fs::remove(tmp, ec);

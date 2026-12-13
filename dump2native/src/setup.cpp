@@ -62,7 +62,7 @@ static const std::vector<Lib> WINDOWS_LIBS = {{"SDL3", "SDL3/SDL.h", "-lSDL3"},
                                               {"FFmpeg", "libavformat/avformat.h", "-lavformat -lavcodec -lswscale -lswresample -lavutil"}};
 
 static const char* const USAGE =
-    "usage: hlbuild setup [--dump <folder> | --dump <game.nup> [--update <update.nup>] | --dump <game.xci|nsp> [--update <update.nsp>] --keys <prod.keys> [--title-keys <title.keys>]] [--jobs N] [--only <step> | --from <step>] [--status] [--accept-modified] [--move-dump]\n"
+    "usage: dump2native setup [--dump <folder> | --dump <game.nup> [--update <update.nup>] | --dump <game.xci|nsp> [--update <update.nsp>] --keys <prod.keys> [--title-keys <title.keys>]] [--jobs N] [--only <step> | --from <step>] [--status] [--accept-modified] [--move-dump]\n"
     "                     [--accept-licenses <nvidia,amd,intel>] [--mods <folder>] [--llvm <folder>] [--repo <folder>] [--data <folder>: everything it writes goes there]\n"
     "steps: deps verify convert mods tables lift compile link text check (dump2native/README.md, \"Steps\", describes them)";
 
@@ -123,7 +123,7 @@ Args parse(const std::vector<std::string>& args) {
         else if (k == "--repo") a.repo = val();
         else if (k == "--toolchain") {
             std::string v = val();
-            if (v != target_name(host_target())) throw Error(format("--toolchain {}: hlbuild builds for this system ({})", v, target_name(host_target())));
+            if (v != target_name(host_target())) throw Error(format("--toolchain {}: dump2native builds for this system ({})", v, target_name(host_target())));
         } else throw Error("unrecognized arguments: " + k);
     }
     return a;
@@ -229,7 +229,7 @@ struct Ctx {
         fs::path path = logs / utf8_path(step + ".log");
         std::ofstream file(path, std::ios::binary | std::ios::app);
         if (!file) throw Error(s(path) + ": cannot open");
-        file << "\n$ hlbuild " << step << "\n";
+        file << "\n$ dump2native " << step << "\n";
         auto t0 = steady_clock::now();
         std::string written;
         try {
@@ -337,7 +337,7 @@ void step_deps(Ctx& cx) {
         if (auto e = build_run({})) throw Error(format("the compiler cannot build and run a {} program\n{}", os, *e));
         if (auto e = build_run(linker(t))) throw Error(format("clang works, but not with the lld linker: install lld (ld.lld) from your distribution\n{}", *e));
         say(format("  compiler builds and runs a {} program: ok", os));
-        if (!std::getenv("HLBUILD_SKIP_LIB_CHECK")) {
+        if (!std::getenv("DUMP2NATIVE_SKIP_LIB_CHECK")) {
             Strs missing;
             const auto& wanted = is_windows(t) ? WINDOWS_LIBS : is_macos(t) ? MACOS_LIBS : SYSTEM_LIBS;
             for (auto& l : wanted) {
@@ -857,7 +857,7 @@ std::string source_fingerprint(const fs::path& repo) {
     if (auto exe = current_exe()) {
         try {
             Bytes b = read_file(*exe);
-            h.update((const uint8_t*)"hlbuild\0", 8);
+            h.update((const uint8_t*)"dump2native\0", 8);
             Bytes d = sha256(b.data(), b.size());
             h.update(d.data(), d.size());
         } catch (const Error&) {}
@@ -879,7 +879,7 @@ std::optional<std::string> package_version(const fs::path& repo) {
 int main(const std::vector<std::string>& argv) {
     Args a;
     try { a = parse(argv); }
-    catch (const Error& e) { std::fprintf(stderr, "%s\nhlbuild setup: error: %s\n", USAGE, e.what()); return 2; }
+    catch (const Error& e) { std::fprintf(stderr, "%s\ndump2native setup: error: %s\n", USAGE, e.what()); return 2; }
     std::string repo = abspath(a.repo ? *a.repo : ".");
     fs::path build = layout::build(utf8_path(repo));
     Ctx cx;
@@ -961,7 +961,7 @@ int main(const std::vector<std::string>& argv) {
             else if (st == "link") step_link(cx);
             else step_check(cx);
         } catch (const Error& e) { err = e.what(); }
-        catch (const std::exception& e) { err = format("internal error in hlbuild ({}); please report it with build/logs", e.what()); } // a bug ends the step with a message, not without its FAILED line
+        catch (const std::exception& e) { err = format("internal error in dump2native ({}); please report it with build/logs", e.what()); } // a bug ends the step with a message, not without its FAILED line
         if (err) {
             say(format("[{}/{}] {}: FAILED\n{}", i + 1, n, st, *err));
             cx.save();

@@ -15,7 +15,7 @@ namespace hl {
 using Bytes = std::vector<uint8_t>;
 namespace fs = std::filesystem;
 
-// every failure of a step: main prints "hlbuild: <what>" and exits 1
+// every failure of a step: main prints "dump2native: <what>" and exits 1
 struct Error : std::runtime_error {
     using std::runtime_error::runtime_error;
 };

@@ -6,7 +6,7 @@
 // prototype cannot change an unchanged file's object, a removed or changed one compiles the files that name it again.
 // Objects without a C file are deleted. Functions over OPTNONE statements get optnone; a file over the time limit is
 // tried again with smaller thresholds, then at -O0. The code is compiled against runtime/freestanding instead of the
-// system's C library headers (the same objects, without a libc development package: `hlbuild check-freestanding`).
+// system's C library headers (the same objects, without a libc development package: `dump2native check-freestanding`).
 // On Windows the objects are MinGW ones (target.h), for game.dll; on macOS Mach-O ones, for game.dylib.
 #pragma once
 #include "proc.h"

@@ -58,7 +58,7 @@ struct ModRow { Rml::String name, note, kind; bool on = true; };
 struct SettingRow { Rml::String name, note, value; int index = 0; Rml::String bump = "none"; bool off = false; };   // index: the row in setting_defs(); bump: the value's nudge animation after a change
 struct MenuRow { Rml::String label, tag; std::string action; bool dim = false; };   // a bar of the title's staircase
 
-// --prepare [hlbuild setup's arguments]: the build without a window. Prints
+// --prepare [dump2native setup's arguments]: the build without a window. Prints
 // "progress <0..1> <text>" lines; ends with the build's exit code, and leaves build/built_version as the build screen does.
 int prepare_build(const char* argv0, const std::vector<std::string>& args);
 
@@ -130,7 +130,7 @@ private:
 	Rml::String tex_note, tex_action, tex_switch;  // settings: the converted textures (#54); tex_switch: "Turn off"/"Turn on" (#136)
 	bool tex_remove = false;
 	Rml::String shortcut_note = "Starts the game without the launcher";   // settings: the desktop shortcut (#143), then where it is
-	Rml::String vendor_note;               // settings, Upscaling: the vendors' upscaler files (hlbuild runtimes), or the download's state
+	Rml::String vendor_note;               // settings, Upscaling: the vendors' upscaler files (dump2native runtimes), or the download's state
 	Rml::String vendor_why;                // why the last download failed, whole
 	bool get_dlss = false, get_fsr4 = false, get_xess = false, vendor_row = false;   // their Get buttons; vendor_row: this system uses one of them
 	int vendor_seen = 0;                   // the download's state as the row last showed it

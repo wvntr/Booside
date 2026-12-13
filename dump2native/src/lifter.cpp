@@ -254,7 +254,7 @@ const char* sign_ch(const char* s, uint32_t i) { (void)s; (void)i; return ""; }
 
 // ---------------------------------------------------------------- lifter
 bool local_flags() {
-    static const bool on = [] { const char* v = std::getenv("HLBUILD_NZCV_LOCAL"); return !v || std::string(v) != "0"; }();
+    static const bool on = [] { const char* v = std::getenv("DUMP2NATIVE_NZCV_LOCAL"); return !v || std::string(v) != "0"; }();
     return on;
 }
 

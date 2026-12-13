@@ -218,7 +218,7 @@ std::vector<Site> sites(const Image& im, int64_t entry, int64_t end) {
 }
 
 bool census_on() {
-    static const bool v = [] { const char* e = std::getenv("HLBUILD_FPS_CENSUS"); return e && std::string(e) == "1"; }();
+    static const bool v = [] { const char* e = std::getenv("DUMP2NATIVE_FPS_CENSUS"); return e && std::string(e) == "1"; }();
     return v;
 }
 
