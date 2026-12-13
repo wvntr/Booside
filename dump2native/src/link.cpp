@@ -23,7 +23,7 @@ static const std::vector<std::string> HOST_SOURCES = {
     "hostrt.c", "boot.c", "nnsdk.c", "libcxx.c", "os_threads.c", "nvn_stub.c", "nvn_gl.c", "nvn_vk.c", "mx_translate.c", "tex_decode.c", "tex_pack.c", "nnfs.c", "clib.c",
     "nntime.c", "nnhid.c", "nnpad_sdl.c", "display.c", "nnpl.c", "nnfontll.c", "nnmovie.c", "nnmisc.c", "nnaudio.c", "plat_audio_sdl.c", "nnmovie_mf.c", "nniostream.c",
     "nncxxrt.c", "nncxxlib.c", "nnlibc2.c", "sdklift_rt.c", "nnsdk2.c", "nnnet.c", "nnfsdir.c", "nnunwind.c", "nvn_sdk.c", "nvn_c4.c", "nvn_c5.c", "gfx_options.c", "hitch.c",
-    "r2_imports.c", "b3_imports.c", "watch.c", "gamedll.c", "pcmenu.c"};
+    "r2_imports.c", "b3_imports.c", "watch.c", "gamedll.c", "pcmenu.c", "pcmenu_ui.cpp", "console.c"};
 static const std::vector<std::string> POSIX_SOURCES = {"plat_posix.c"};
 const std::vector<std::string> TABLE_SOURCES = {"gen/sdkdata.c", "gen/sdklift_gen.c", "hl_tables.c"};
 // SDL3, OpenGL and FFmpeg (movies): the system's, or in CI the ones a release ships beside the runtime
@@ -328,16 +328,26 @@ void build_runtime(const fs::path& repo, const std::string& clang, Target t, con
     Strs flags;
     if (!is_windows(t)) add(flags, {"-I", s(rt / "posix")});
     if (is_macos(t)) add(flags, {"-I", s(rt / "macos")}); // what glibc and Mesa have and macOS lacks (malloc.h, GL/gl.h)
-    add(flags, {"-O1", "-g", "-Wno-everything", "-fno-strict-aliasing"});
+    add(flags, {"-O2", "-g", "-Wno-everything", "-fno-strict-aliasing"});
+    add(flags, {"-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"}); // pcmenu_ui.cpp: no C++ library to link
     add(flags, cpu_flags(t));
     add(flags, lib_dirs(t));
     if (is_windows(t)) flags.push_back("-gcodeview"); // debug information in a PDB beside the program (crash addresses -> source)
     fs::path game_rt = layout::game(repo) / "runtime";
     for (const fs::path& d : {rt / "split", rt, game_rt, rt / "gen_static", install_inc}) add(flags, {"-I", s(d)});
     add(flags, {"-Dfn_table=(*game_fn_table_p)", "-Dfn_table_count=(*game_fn_table_count_p)", "-Ddyn_syms=(*game_dyn_syms_p)", "-Ddyn_sym_count=(*game_dyn_sym_count_p)"});
-    // the release's name for the "version:" line of the game's log (gfx_options.c); the environment, so not in the sources' hash
-    if (const char* v = std::getenv("HL_VERSION")) {
-        std::string ver = v;
+    // the version in the window's title and the log: the release's name, else the build number (how many commits there are)
+    {
+        const char* v = std::getenv("HL_VERSION");
+        std::string ver = v ? v : "";
+        if (ver.empty()) {
+            Command g("git");
+            g.add({"-C", s(repo), "rev-list", "--count", "HEAD"});
+            try {
+                RunResult n = run(g);
+                if (n.code == std::optional<int>(0)) ver = py::trim(n.out);
+            } catch (const Error&) {}                    // no git here: no number
+        }
         if (!ver.empty() && std::all_of(ver.begin(), ver.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-'; })) flags.push_back("-DHL_VERSION=\"" + ver + "\"");
     }
     if (is_windows(t)) add(flags, {"-D_WIN32_WINNT=0x0A00", "-Werror=unknown-attributes"}); // mingw-w64 defaults to Windows 7; every thread-local must stay one (finding 100)
@@ -357,7 +367,7 @@ void build_runtime(const fs::path& repo, const std::string& clang, Target t, con
 
     // 2. game.so's own part of the runtime: the calls back into the host, the landing-pad resume, host versions of
     // game functions (on Windows also game.dll's entry point: it is linked without the C runtime)
-    Strs a = {"-c", "-O1", "-w"};
+    Strs a = {"-c", "-O2", "-w"};
     add(a, cpu_flags(t));
     if (is_windows(t)) a.push_back("-DHL_GAME_NOSTDLIB"); else add(a, {"-fPIC", "-D__declspec(x)="});
     add(a, {"-I", s(rt), s(game_rt / "game_shim_eh.c"), "-o", s(out / "game_shim_eh.o")});

@@ -39,8 +39,8 @@ int  nnpad_mouse_cam_set(const char *val);       /* [witchtime] [keyboard] mouse
 int  nnpad_mouse_sens_set(const char *val);      /* [witchtime] [keyboard] mouse_sensitivity: e.g. "1.0" */
 int  nnpad_mouse_inv_set(const char *val);       /* [witchtime] [keyboard] mouse_invert_y: on / off */
 int  nnpad_keyboard_player(void);                /* 0..7, -1 = nobody; fixed once resolved (see controllers.ini) */
-#define KB_N 25
-int  nnpad_kb_vk(int idx);                       /* configured virtual key: 0..15 = Pro buttons, 16..19 = left stick left/up/right/down, 20..23 = right stick, 24 = walk; 0 = unbound */
+#define KB_N 27
+int  nnpad_kb_vk(int idx);                       /* configured virtual key: 0..15 = Pro buttons, 16..19 = left stick left/up/right/down, 20..23 = right stick, 24 = walk, 25 = run; 0 = unbound */
 int  nnpad_kb_default_vk(int idx);               /* [witchtime] built-in default packed primary | (secondary << 8) for slot idx */
 int  nnpad_kb_set(int idx, int vk_packed);       /* [witchtime] writes [keyboard] key to controllers.ini (vk1 | vk2 << 8; 0 = none) */
 int  nnpad_kb_reset(void);                       /* [witchtime] resets all [keyboard] keys and mouse camera settings to defaults */

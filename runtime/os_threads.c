@@ -96,32 +96,43 @@ static DWORD ns_to_ms(int64_t ns) { return ns <= 0 ? 0 : (DWORD)((ns + 999999) /
  * (a laptop's CPU at 86 C at a steady 60 fps). Back-to-back polls yield for the first HL_IDLE_SPIN_US (200 us), then
  * sleep HL_IDLE_SLEEP_US (20 us) a time; a gap of over 50 us between polls (the thread ran something) starts a new wait.
  * Measured in the lobby: 1.73 -> 0.80 host cores at 60 fps, 272 -> 270 fps flat out (frame_rate = 960).
- * HL_IDLE_SLEEP_US=0: always yield, as before. Windows: always yield (its timers do not wake in under ~0.5 ms). */
-void os_idle_poll(void) {
+ * HL_IDLE_SLEEP_US=0: always yield, as before. Windows: off unless it is set. 500 takes the
+ * CPU time of a frame from 49 to 22 ms (30 fps), but each sleep lasts ~1 ms and the frames' p99 goes from 35 to 45 ms. */
 #ifdef __linux__
+#define IDLE_SLEEP_US 20
+#else
+#define IDLE_SLEEP_US 0
+#endif
+static void sleep_ns(int64_t ns);
+void os_idle_poll(void) {
     static int spin_us = -1, sleep_us;
+    static LONGLONG per_us;                 /* the counter's ticks in a microsecond */
     static _Thread_local LONGLONG t_start, t_last;
-    static _Thread_local int t_slack;
     if (spin_us < 0) {
         const char *e = getenv("HL_IDLE_SLEEP_US");
-        sleep_us = e ? atoi(e) : 20;
+        sleep_us = e ? atoi(e) : IDLE_SLEEP_US;
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        per_us = f.QuadPart / 1000000;
         e = getenv("HL_IDLE_SPIN_US");
         spin_us = e ? atoi(e) : 200;
     }
     LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);          /* nanoseconds on Linux (plat.h) */
-    if (now.QuadPart - t_last > 50000) t_start = now.QuadPart;
-    if (sleep_us <= 0 || now.QuadPart - t_start < (LONGLONG)spin_us * 1000) SwitchToThread();
+    QueryPerformanceCounter(&now);
+    if (now.QuadPart - t_last > 50 * per_us) t_start = now.QuadPart;
+    if (sleep_us <= 0 || now.QuadPart - t_start < spin_us * per_us) SwitchToThread();
     else {
+#ifdef __linux__
+        static _Thread_local int t_slack;
         if (!t_slack) { t_slack = 1; prctl(PR_SET_TIMERSLACK, 5000UL); }      /* the default 50 us of slack would triple the sleep */
         struct timespec ts = { 0, (long)sleep_us * 1000 };
         nanosleep(&ts, NULL);
+#else
+        sleep_ns((int64_t)sleep_us * 1000);
+#endif
         QueryPerformanceCounter(&now);
     }
     t_last = now.QuadPart;
-#else
-    SwitchToThread();
-#endif
 }
 /* nn::os::SleepThread takes nanoseconds and the console's timer is good to a few microseconds. Sleep() counts whole
  * milliseconds on a 1 ms (or 15.6 ms) grid, so the wait runs on a high-resolution waitable timer (100 ns units,

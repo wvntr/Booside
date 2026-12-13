@@ -40,6 +40,7 @@
 #endif
 #include "nvn_front.h"
 #include "gfx_options.h"
+#include "console.h"
 #define P(a) ((void *)(uintptr_t)(a))                     /* guest addresses are host addresses (as in nvn_gl.c) */
 static void vkd_device_info(VkDeviceCreateInfo *di, const VkExtensionProperties *dext, uint32_t ndext);     /* nvn_vk_draw.c (included at the end) */
 static void vkd_init(void);
@@ -137,6 +138,7 @@ static struct {
     int hdr;                              /* the swapchain's output: 0 SDR (format), 1 HDR10, 2 scRGB (nvn_vk_draw.c hdr_*) */
     VkImageView views[16];                /* HDR: the swapchain images' views (the HDR pass draws into them) */
 } V;
+const char *nvn_vk_gpu_name(void) { return V.props.deviceName; }      /* display.c: the window's title; "" until the device is chosen */
 static volatile LONG64 g_vk_frames, g_vk_recreated, g_vk_skipped, g_vk_errors, g_vk_messages, g_vk_missing_calls;
 static int g_vk_missing_warn = -1;
 
@@ -156,7 +158,7 @@ static void ckpt_dump(void);                       /* nvn_vk_draw.c, issue 26: H
 static void fault_dump(void);                      /* nvn_vk_draw.c, issue 140: VK_EXT_device_fault */
 static void bc_dump(void);                         /* nvn_vk_draw.c, Witch Time issue 398: HL_VK_BREADCRUMB */
 static void vk_fatal(const char *what, VkResult r) {
-    printf("nvn_vk: %s failed: %s\n", what, vk_result_name(r));
+    console_log('E', "Gpu Vulkan", "%s failed: %s", what, vk_result_name(r));
     if (r == VK_ERROR_DEVICE_LOST) { fault_dump(); ckpt_dump(); bc_dump(); }
     fflush(stdout);
     ExitProcess(5);
@@ -483,7 +485,7 @@ int nvn_vk_init(void *hwnd) {
                family < 0 ? " - cannot present to the window with a graphics + compute queue" : p.apiVersion < VK_API_VERSION_1_3 ? " - below Vulkan 1.3" : "");
         if (forced >= 0 ? (int)i == forced && usable : score > best_score) { best = (int)i; best_score = score; best_family = (uint32_t)family; }
     }
-    if (best < 0) { printf("nvn_vk: no usable Vulkan 1.3 device%s\n", forced >= 0 ? " (HL_VK_DEVICE names one that is not usable)" : ""); fflush(stdout); ExitProcess(5); }
+    if (best < 0) { console_log('E', "Gpu Vulkan", "No graphics card with Vulkan 1.3"); printf("nvn_vk: no usable Vulkan 1.3 device%s\n", forced >= 0 ? " (HL_VK_DEVICE names one that is not usable)" : ""); fflush(stdout); ExitProcess(5); }
     V.gpu = gpus[best]; V.family = best_family;
     vkGetPhysicalDeviceProperties(V.gpu, &V.props);
 
@@ -547,6 +549,7 @@ int nvn_vk_init(void *hwnd) {
     if (r != VK_SUCCESS) vk_fatal("vkCreateFence", r);
 
     int ok = swapchain_create();
+    if (ok) console_log('I', "Gpu Window", "%ux%u, present mode %s", (unsigned)V.extent.width, (unsigned)V.extent.height, k_mode[V.mode]);
     printf("nvn_vk: swapchain %ux%u, %u images, format %d, present mode %s%s\n", (unsigned)V.extent.width, (unsigned)V.extent.height, (unsigned)V.image_count,
            (int)(V.hdr == 1 ? V.hdr10.format : V.hdr == 2 ? V.scrgb.format : V.format.format), k_mode[V.mode],      /* [Recomps#1] finding 147: the HDR format when it is HDR */
            ok ? "" : " (the window has no area yet: created at the first present)");

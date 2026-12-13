@@ -1,6 +1,3 @@
-/* booside.exe at the top of a Windows release: starts build\booside.exe beside it with the same arguments, waits
- * for it and ends with its exit code, so Steam, Playnite or LaunchBox see the game running until it ends (issue 143;
- * on Linux a symbolic link stands there). */
 #include <windows.h>
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)

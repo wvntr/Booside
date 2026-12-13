@@ -1,17 +1,11 @@
-// What differs between Linux, Windows and macOS for the launcher: file names, folders, the environment, and (Windows) starting
-// programs with their output read through a pipe. Paths are UTF-8 with '/' on both; on Windows the program runs with
-// UTF-8 as its code page (runtime/win32/utf8.manifest), so the C library's file functions take them as they are.
 #pragma once
 #include <string>
 #include <vector>
 
-// The project as the player sees it: the name in the window title, the screens, the shortcut and messages; the id of
-// its windows and desktop entry; the GitHub repository whose releases the launcher updates itself from ("owner/name";
-// empty: it never looks). A project made from the template sets these three.
+// why the fuck are these in a DEIFNE? 
 #define APP_NAME "Booside"
 #define APP_ID "recomp"
 #define UPDATE_REPO "wvntr/Booside"
-// this program's file name, in build/ and (a release) at the top of the folder
 #define LAUNCHER_NAME "booside"
 
 #ifdef _WIN32
@@ -19,7 +13,7 @@
 #else
 #define HL_EXE ""
 #endif
-// the files the build makes in build/ (dump2native/src/target.cpp)
+
 #define BUILT_VERSION "built_version"    // in build/: the launcher release that last finished a build
 inline const char* const GAME_EXE = "booside-runtime" HL_EXE;
 #ifdef _WIN32

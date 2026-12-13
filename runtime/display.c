@@ -320,22 +320,25 @@ int display_mouse_hold(void) {                              /* 1 while the butto
     InterlockedExchange(&g_mouse_hold, 0);
     return 0;
 }
+/* 1 while mouse button vk is down by a press inside the picture: one on the title bar, the frame or another window is not the game's */
+static volatile LONG g_click;                                /* bit vk: pressed in the client area (wndproc) */
+int display_mouse_down(int vk) {
+    if (!(GetAsyncKeyState(vk) & 0x8000)) { InterlockedAnd(&g_click, ~(1l << vk)); return 0; }
+#ifdef _WIN32
+    return (g_click >> vk & 1) != 0;
+#else
+    return !display_mouse_hold();
+#endif
+}
 static void mouse_clip(HWND h, int on) {
-    if (on) { RECT r; GetClientRect(h, &r); MapWindowPoints(h, NULL, (POINT *)&r, 2); ClipCursor(&r); }
-    else if (g_mouse_clipped) ClipCursor(NULL);
+    (void)h;                                                 /* the cursor stays free: it can leave the window */
     g_mouse_clipped = on;
 }
 static void mouse_release(void) { if (g_mouse_clipped) ClipCursor(NULL); }
-static int fills_monitor(HWND h) {
-    MONITORINFO mi = { sizeof mi };
-    RECT r;
-    if (!GetWindowRect(h, &r) || !GetMonitorInfoA(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) return 0;
-    return r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom;
-}
 static void mouse_update(HWND h) {
     int front = g_mouse_want && GetForegroundWindow() == h && !IsIconic(h);
     if (!front) g_mouse_grab = 0;
-    else if (fills_monitor(h)) g_mouse_grab = 1;
+    else g_mouse_grab = 1;                                  /* the cursor is not held: nothing to give back by a click */
     if (!g_mouse_grab) { InterlockedExchange(&g_mdx, 0); InterlockedExchange(&g_mdy, 0); }
     mouse_clip(h, front && g_mouse_grab);
 }
@@ -395,15 +398,14 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return DefWindowProcA(h, m, w, l);
     }
     if (m == WM_MOUSEWHEEL) { InterlockedAdd(&g_mwheel, (LONG)(short)HIWORD(w)); return 0; }
-    if ((m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN || m == WM_XBUTTONDOWN) && g_mouse_want && !g_mouse_grab
-        && GetForegroundWindow() == h) {
-        g_mouse_grab = 1;
-        InterlockedExchange(&g_mouse_hold, 1);
-        mouse_update(h);
+    {
+        int vk = m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK ? VK_LBUTTON : m == WM_RBUTTONDOWN || m == WM_RBUTTONDBLCLK ? VK_RBUTTON
+               : m == WM_MBUTTONDOWN || m == WM_MBUTTONDBLCLK ? VK_MBUTTON : m == WM_XBUTTONDOWN || m == WM_XBUTTONDBLCLK ? (HIWORD(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2) : 0;
+        if (vk) InterlockedOr(&g_click, 1l << vk);
     }
-    if (m == WM_KEYDOWN && w == VK_ESCAPE && g_mouse_grab && !fills_monitor(h)) { g_mouse_grab = 0; mouse_update(h); }
+    if (m == WM_MOUSEACTIVATE && LOWORD(l) == HTCLIENT) return MA_ACTIVATEANDEAT;      /* the click that comes back to the window only does that */
+    if (m == WM_SYSCOMMAND && (w & 0xfff0) == SC_KEYMENU) return 0;                    /* Alt, Alt+Space and F10: no system menu over the game */
     if (m == WM_APP + 7 || m == WM_ACTIVATE || m == WM_SIZE || m == WM_MOVE) { mouse_update(h); if (m == WM_APP + 7) return 0; }
-    if (m == WM_SETCURSOR && g_mouse_want && g_mouse_grab && LOWORD(l) == HTCLIENT && GetForegroundWindow() == h) { SetCursor(LoadCursor(NULL, IDC_CROSS)); return TRUE; }      /* seen: Luigi aims at it */
     if (m == WM_CLOSE) {                             /* the exit request: nn::oe decides (nnmisc.c oe_exit_request) whether the game ends now or after its exit-request handling section */
         mouse_release();
         printf("\nwindow closed by the user after %lld frames\n", (long long)g_frames);
@@ -416,18 +418,33 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 
 static char g_title[96];
-const char *display_title_note = "";               /* [hotelluigi] shown after the title's frame rate (nvn_vk_rt.c: what the F6 key switched) */
+const char *display_title_note = "";               /* [hotelluigi] shown at the title's end (nvn_vk_rt.c: what the F6 key switched) */
+#ifndef HL_VERSION
+#define HL_VERSION "dev"
+#endif
+/* "Booside 259 | Vulkan | GPU", once the GPU is known */
+static void title_show(void) {
+    const char *nvn_vk_gpu_name(void);                /* nvn_vk.c: "" until the device is made (and with the OpenGL renderer) */
+    static char shown[256];
+    char t[256];
+    const char *gpu = nvn_vk_gpu_name();
+    snprintf(t, sizeof t, "%s %s | %s%s%s%s", g_title, HL_VERSION, gpu[0] ? "Vulkan" : "OpenGL", gpu[0] ? " | " : "", gpu, display_title_note);
+    if (strcmp(t, shown)) { strcpy(shown, t); SetWindowTextA(g_hwnd, t); }
+}
 
 #ifdef _WIN32
-/* the cursor over the held picture in clip coordinates (-1..1, y up), for the cursor aim; 0 = not held. The picture fills
- * the client area */
+/* the cursor over the held picture in clip coordinates (-1..1, y up), for the cursor aim; 0 = not held. A window of another
+ * shape than the picture has black bars beside it */
+void nvn_vk_picture(float r[4]);                /* nvn_vk_draw.c */
 int display_cursor_ndc(float *x, float *y) {
+    float pic[4];
     POINT p;
     RECT r;
     if (!g_mouse_grab || GetForegroundWindow() != g_hwnd || !GetCursorPos(&p) || !ScreenToClient(g_hwnd, &p)
         || !GetClientRect(g_hwnd, &r) || !r.right || !r.bottom) return 0;
-    *x = 2.0f * p.x / r.right - 1.0f;
-    *y = 1.0f - 2.0f * p.y / r.bottom;
+    nvn_vk_picture(pic);
+    *x = 2.0f * ((float)p.x / r.right - pic[0]) / pic[2] - 1.0f;
+    *y = 1.0f - 2.0f * ((float)p.y / r.bottom - pic[1]) / pic[3];
     return 1;
 }
 static DWORD WINAPI window_thread(LPVOID arg) {
@@ -1120,16 +1137,13 @@ static void frame_queued(void) {
         g_frames_shown = n;
     }
     if ((now.QuadPart - second_start.QuadPart) >= g_freq.QuadPart) {
-        char title[160];
         if (g_lockstep) printf("speed: frame %lld, %lld frames presented in the last %.2f s (%.1f per second)%c", (long long)n, (long long)second_frames,
                                (double)(now.QuadPart - second_start.QuadPart) / (double)g_freq.QuadPart, (double)second_frames * (double)g_freq.QuadPart / (double)(now.QuadPart - second_start.QuadPart), 10);
         if (gfx_options()->overlay && second_frames) {       /* track O: frame_time_overlay = on */
             double ms = (double)(now.QuadPart - second_start.QuadPart) * 1000.0 / (double)g_freq.QuadPart / (double)second_frames;
             perf_second(second_frames, ms);
-            snprintf(title, sizeof title, "%s - frame %lld - %lld fps - %.2f ms per frame%s", g_title, (long long)n, (long long)second_frames, ms, display_title_note);
-        } else
-        snprintf(title, sizeof title, "%s - frame %lld - %lld fps%s", g_title, (long long)n, (long long)second_frames, display_title_note);
-        SetWindowTextA(g_hwnd, title);
+        }
+        title_show();
         second_frames = 0;
         second_start = now;
     }
@@ -1542,12 +1556,8 @@ void display_pace(void) {
         nvn_pf_pace(after.QuadPart - now.QuadPart);
     } else if (-left > frame_ticks) next.QuadPart = now.QuadPart - frame_ticks;
     if ((now.QuadPart - second_start.QuadPart) >= g_freq.QuadPart) {
-        char title[160];
         perf_second(second_frames, second_frames ? (double)(now.QuadPart - second_start.QuadPart) * 1000.0 / (double)g_freq.QuadPart / (double)second_frames : 0.0);
-        if (gfx_options()->overlay && second_frames) snprintf(title, sizeof title, "%s - frame %lld - %lld fps - %.2f ms per frame", g_title, (long long)n, (long long)second_frames, (double)(now.QuadPart - second_start.QuadPart) * 1000.0 / (double)g_freq.QuadPart / (double)second_frames);
-        else
-        snprintf(title, sizeof title, "%s - frame %lld - %lld fps", g_title, (long long)n, (long long)second_frames);
-        SetWindowTextA(g_hwnd, title);
+        title_show();
         second_frames = 0;
         second_start = now;
     }

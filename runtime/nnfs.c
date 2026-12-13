@@ -32,6 +32,7 @@
 #include <io.h>                 /* [Recomps#1] _get_osfhandle: was implicitly declared (int return), an error in clang >= 16 */
 #include "runtime.h"
 #include "hostrt.h"
+#include "console.h"
 
 #define A0 (c->x[0])
 #define A1 (c->x[1])
@@ -644,6 +645,8 @@ static void fs_Commit(Ctx *c) {                          /* (const char *mount n
     commit_done(mx);
     fs_unlock();
     trace_printf("     fs commit \"%s\": %s (%d changes)\n", name, ok ? "ok" : "FAILED", changes);
+    if (!ok) console_log('E', "FileSystem Save", "The save could not be written (Windows error %lu)", GetLastError());
+    else if (changes) console_log('I', "FileSystem Save", "Saved");
     if (!ok) printf("nn::fs::Commit(\"%s\") failed on the host (Windows error %lu); the committed save data is unchanged or will be completed at the next mount\n", name, GetLastError());
     RET(ok ? 0 : RESULT_GENERIC_FAILURE);
 }

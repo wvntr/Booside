@@ -14,6 +14,8 @@
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include "nnpad.h"
+#include "console.h"
+void nnhid_kb_test_play(int play);                /* nnhid.c, the self-test: whether Luigi is being played */
 
 #define MAXDEV 16
 #define MAXCFG 64
@@ -68,17 +70,12 @@ static const char *const g_gpbtn[] = {"south", "east", "west", "north", "back", 
 static const char *const g_gpax[6] = {"leftx", "lefty", "rightx", "righty", "lefttrigger", "righttrigger"};
 static const char *const g_stk[4] = {"LX", "LY", "RX", "RY"};
 static const char *const g_kbn[KB_N] = {"A", "B", "X", "Y", "STICK_L", "STICK_R", "L", "R", "ZL", "ZR", "PLUS", "MINUS", "LEFT", "UP", "RIGHT", "DOWN",
-    "LSTICK_LEFT", "LSTICK_UP", "LSTICK_RIGHT", "LSTICK_DOWN", "RSTICK_LEFT", "RSTICK_UP", "RSTICK_RIGHT", "RSTICK_DOWN", "WALK"};
-/* the default layout, made for an action game (Bayonetta 3's Type A): X punch,
- * A kick / confirm, B jump / back, Y shoot, ZL Demon Slave, L weapon switch, ZR dodge, R stance change, right stick press
- * camera / lock-on, left stick press waypoint, D-pad left / up / right Demon Select, down taunt, Minus subscreen, Plus pause.
- * X = left mouse, A = right mouse or Enter, B = Space or Backspace, Y = E, ZL = Q or mouse 4, L = R, ZR = left Shift, R = F,
- * STICK_R = middle mouse or V, STICK_L = C, D-pad = the arrows or 1 2 3 (demons) and T (taunt), Minus = Tab, Plus = Esc,
- * left stick = W A S D (walk: left Ctrl), right stick = I J K L and the mouse */
+    "LSTICK_LEFT", "LSTICK_UP", "LSTICK_RIGHT", "LSTICK_DOWN", "RSTICK_LEFT", "RSTICK_UP", "RSTICK_RIGHT", "RSTICK_DOWN", "WALK", "RUN", "BURST"};
+/* the default keys. BURST is ZL + ZR while Luigi is played and A anywhere else; PLUS is B anywhere else (nnhid.c) */
 #define KB2(a, b) ((a) | (b) << 8)
-static const int g_kb_default[KB_N] = {KB2('E', VK_RETURN), KB2(VK_SPACE, VK_BACK), VK_MBUTTON, 'Q', 'C', 'V',
-    'R', VK_LBUTTON, VK_SHIFT, VK_RBUTTON, VK_ESCAPE, VK_TAB, KB2(VK_LEFT, '1'), KB2(VK_UP, '2'), KB2(VK_RIGHT, '3'), KB2(VK_DOWN, 'T'),
-    'A', 'W', 'D', 'S', 'J', 'I', 'L', 'K', VK_LCONTROL};
+static const int g_kb_default[KB_N] = {KB2('E', VK_RETURN), KB2(VK_ESCAPE, VK_BACK), 'F', 'Q', 'C', 'G',
+    'R', 0, VK_RBUTTON, VK_LBUTTON, VK_ESCAPE, VK_TAB, KB2(VK_LEFT, '1'), KB2(VK_UP, '2'), KB2(VK_RIGHT, '3'), KB2(VK_DOWN, 'T'),
+    'A', 'W', 'D', 'S', 'J', 'I', 'L', 'K', VK_LCONTROL, VK_SHIFT, VK_SPACE};
 
 static CRITICAL_SECTION g_cs;
 static volatile LONG g_cs_ready;
@@ -206,23 +203,25 @@ static const char *const g_default_ini =
 "; punctuation (e.g. + - . / ; [ ] ', PLUS MINUS COMMA), or 0x<virtual key code>; none = unbound. Two keys for one button: separated by a comma\r\n"
 "; (A = E, ENTER). Pad and keyboard work at the same time (no switch needed). The Pro Controller buttons and what they do in Luigi's Mansion 3:\r\n"
 "; Dark-Light Device (hold)\r\n"
-"X = MOUSE3\r\n"
-"; Strobulb / interact / Slam; confirm in menus\r\n"
+"X = F\r\n"
+"; Strobulb / Slam; opens doors and uses things when the button hangs over them; confirm in menus\r\n"
 "A = E, ENTER\r\n"
 "; back in menus\r\n"
-"B = SPACE, BACKSPACE\r\n"
+"B = ESC, BACKSPACE\r\n"
 "; Suction Shot (plunger)\r\n"
 "Y = Q\r\n"
-"; Poltergust suction (hold); ZL + ZR = Burst\r\n"
-"ZR = MOUSE2\r\n"
-"; Poltergust blow (hold); ZL + ZR = Burst\r\n"
-"ZL = SHIFT\r\n"
+"; Burst (the jump); anywhere but in play: the same as A, so it also confirms and skips\r\n"
+"BURST = SPACE\r\n"
+"; Poltergust suction (hold)\r\n"
+"ZR = MOUSE1\r\n"
+"; Poltergust blow (hold)\r\n"
+"ZL = MOUSE2\r\n"
 "; Suction Shot (alternate); L + R = Dark-Light\r\n"
 "L = R\r\n"
 "; Strobulb (alternate); L + R = Dark-Light\r\n"
-"R = MOUSE1\r\n"
+"R = none\r\n"
 "; Gooigi\r\n"
-"STICK_R = V\r\n"
+"STICK_R = G\r\n"
 "; left stick press\r\n"
 "STICK_L = C\r\n"
 "; pause (also lets the mouse go)\r\n"
@@ -231,8 +230,9 @@ static const char *const g_default_ini =
 "MINUS = TAB\r\n"
 "; D-pad: moves in menus\r\n"
 "LEFT = LEFT, 1\r\nUP = UP, 2\r\nRIGHT = RIGHT, 3\r\nDOWN = DOWN, T\r\n"
-"; Left stick (moving; the menus too). A diagonal is as long as a straight push; WALK held = 0.4 of the travel (walking).\r\n"
-"LSTICK_LEFT = A\r\nLSTICK_UP = W\r\nLSTICK_RIGHT = D\r\nLSTICK_DOWN = S\r\nWALK = LCTRL\r\n"
+"; Left stick (moving; the menus too). A diagonal is as long as a straight push; WALK held = 0.4 of the travel (walking);\r\n"
+"; RUN held = Luigi runs (with the keyboard he does not start to on his own).\r\n"
+"LSTICK_LEFT = A\r\nLSTICK_UP = W\r\nLSTICK_RIGHT = D\r\nLSTICK_DOWN = S\r\nWALK = LCTRL\r\nRUN = SHIFT\r\n"
 "; Right stick (the camera) from keys; the mouse moves it too\r\n"
 "RSTICK_LEFT = J\r\nRSTICK_UP = I\r\nRSTICK_RIGHT = L\r\nRSTICK_DOWN = K\r\n"
 "; The mouse moves the camera (the right stick) once you click into the game (borderless / fullscreen: at once): the cursor\r\n"
@@ -544,7 +544,7 @@ static void cfg_load(int first) {                 /* lock held */
     n.mtime = mt;
     for (int i = 0; i < KB_N; i++) for (int j = i + 1; j < KB_N; j++) for (int k = 0; k < 4; k++) {     /* [witchtime] a key that does two things */
         int x = n.kb_vk[i] >> (k & 1) * 8 & 0xff;
-        if (x && x == (n.kb_vk[j] >> (k >> 1) * 8 & 0xff)) say("nn::pad: [keyboard] key 0x%02x is bound to both %s and %s\n", x, g_kbn[i], g_kbn[j]);
+        if (x && !(i == 1 && j == 10) && x == (n.kb_vk[j] >> (k >> 1) * 8 & 0xff)) say("nn::pad: [keyboard] key 0x%02x is bound to both %s and %s\n", x, g_kbn[i], g_kbn[j]);
     }
     {   const char *l = getenv("HL_PAD_LAYOUT");
         if (l && l[0]) n.def.layout = !_stricmp(l, "label") || !_stricmp(l, "labels") ? 1 : 0; }
@@ -821,12 +821,13 @@ static void dev_add(SDL_JoystickID id) {
     say("nn::pad: connected \"%s\" (%s, %s%s) GUID %s -> %s", d->name, d->gp ? "gamepad" : "joystick WITHOUT mapping (guessed layout)", d->gp ? type_name(d->gtype) : "raw",
         d->has_gyro ? ", gyro" : "", d->guid, d->slot >= 0 ? "player " : "no free slot\n");
     if (d->slot >= 0) say("%d\n", d->slot + 1);
+    if (!g_quiet) console_log('I', "Input Controller", "Connected: %s (player %d)", d->name, d->slot + 1);
 }
 static void dev_remove(Dev *d) {
     side_close(d);
     if (d->used && !d->ignored) {
         if (d->gp) { SDL_RumbleGamepad(d->gp, 0, 0, 0); SDL_CloseGamepad(d->gp); } else if (d->js) { SDL_RumbleJoystick(d->js, 0, 0, 0); SDL_CloseJoystick(d->js); }
-        say("nn::pad: disconnected \"%s\" (player %d)\n", d->name, d->slot + 1);
+        if (!g_quiet) console_log('I', "Input Controller", "Disconnected: %s (player %d)", d->name, d->slot + 1);
     }
     memset(d, 0, sizeof *d);
 }
@@ -2370,14 +2371,21 @@ int nnpad_selftest(const NnHidHooks *h) {
     {
         int ok = 1;
         vj_clear(js[0], SDL_GAMEPAD_BUTTON_COUNT, 6); settle();
-        h->kb(1);
+        h->kb(1); nnhid_kb_test_play(1);
         for (int b = 0; b < 16; b++) for (int k = 0; k < 2; k++) {        /* every bound key of every Pro button, one at a time */
             int vk = nnpad_kb_vk(b) >> (8 * k) & 0xff;
             if (!vk) continue;
             h->key(vk, 1); h->state(0, &btn, st, &attr); h->key(vk, 0);
+            if (vk == VK_ESCAPE) { if ((btn & 0xffff) != 1ull << 10) ok = 0; continue; }      /* pause here, in play */
             if ((btn & 0xffff) != 1ull << b) { ok = 0; printf("    %s key %d: got %llx\n", g_kbn[b], k + 1, (unsigned long long)btn); }
         }
-        check(ok && nnpad_kb_vk(7) == VK_LBUTTON && (nnpad_kb_vk(0) & 0xff) == 'E' && nnpad_kb_vk(9) == VK_RBUTTON, "default keys (controllers.ini as written): each bound key / mouse button gives exactly its Pro bit; R = left mouse, A = E, ZR = right mouse");
+        check(ok && nnpad_kb_vk(9) == VK_LBUTTON && (nnpad_kb_vk(0) & 0xff) == 'E' && nnpad_kb_vk(8) == VK_RBUTTON, "default keys (controllers.ini as written): each bound key / mouse button gives exactly its Pro bit; ZR = left mouse, A = E, ZL = right mouse");
+        h->key(VK_SPACE, 1); h->state(0, &btn, st, &attr); ok = (btn & 0xffff) == 0x300; h->key(VK_SPACE, 0); h->state(0, &btn, st, &attr);
+        nnhid_kb_test_play(0); h->state(0, &btn, st, &attr);
+        h->key(VK_SPACE, 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1; h->key(VK_SPACE, 0); h->state(0, &btn, st, &attr);
+        h->key(VK_ESCAPE, 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 2;
+        nnhid_kb_test_play(1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 2; h->key(VK_ESCAPE, 0); h->state(0, &btn, st, &attr);
+        check(ok, "Space: ZL + ZR in play, A in the menus; Esc: Plus in play, B in the menus, and what it was when pressed until it is let go");
         h->key('W', 1); h->state(0, &btn, st, &attr);
         check(st[0] == 0 && st[1] == 32767 && (btn >> 17 & 1), "W: left stick full up (and its stick-as-button bit)");
         h->key('D', 1); h->state(0, &btn, st, &attr);
@@ -2386,25 +2394,25 @@ int nnpad_selftest(const NnHidHooks *h) {
         check(st[0] == 0 && st[1] == 13106 && !(btn >> 17 & 1), "W + walk (left Ctrl): 0.4 of the travel, no stick-as-button bit");
         h->key(VK_LCONTROL, 0); h->key('W', 0);
         /* pad and keyboard at once: buttons add up, the pad's stick wins while it is off centre */
-        SDL_SetJoystickVirtualButton(js[0], SDL_GAMEPAD_BUTTON_EAST, true); h->key('W', 1); h->key(VK_SPACE, 1); settle(); h->state(0, &btn, st, &attr);
+        SDL_SetJoystickVirtualButton(js[0], SDL_GAMEPAD_BUTTON_EAST, true); h->key('W', 1); h->key(VK_BACK, 1); settle(); h->state(0, &btn, st, &attr);
         ok = (btn & 0xffff) == 3 && st[1] == 32767;
         SDL_SetJoystickVirtualAxis(js[0], SDL_GAMEPAD_AXIS_LEFTX, 32767); settle(); h->state(0, &btn, st, &attr);
         ok = ok && st[0] == 32767 && st[1] == 0;
         SDL_SetJoystickVirtualAxis(js[0], SDL_GAMEPAD_AXIS_LEFTX, 0); settle(); h->state(0, &btn, st, &attr);
         ok = ok && st[0] == 0 && st[1] == 32767;
-        check(ok, "pad + keyboard on player 1 together: pad A + Space = A + B; the pad's stick wins while pushed, W again once it is centred");
-        SDL_SetJoystickVirtualButton(js[0], SDL_GAMEPAD_BUTTON_EAST, false); h->key('W', 0); h->key(VK_SPACE, 0); settle();
+        check(ok, "pad + keyboard on player 1 together: pad A + Backspace = A + B; the pad's stick wins while pushed, W again once it is centred");
+        SDL_SetJoystickVirtualButton(js[0], SDL_GAMEPAD_BUTTON_EAST, false); h->key('W', 0); h->key(VK_BACK, 0); settle();
         /* rebinding from the file, reloaded while running */
         Sleep(1100);
         write_text(path, "[keyboard]\r\nplayer = none\r\nX = U\r\nZR = MOUSE5, O\r\nWALK = none\r\nmouse_invert_y = on\r\nmouse_sensitivity = 2.0\r\n");
         Sleep(1100); nnpad_poll(1);
         ok = 1;
         h->key('U', 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 2; h->key('U', 0);
-        h->key(VK_MBUTTON, 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 0; h->key(VK_MBUTTON, 0);
+        h->key('F', 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 0; h->key('F', 0);
         h->key(VK_XBUTTON2, 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 9; h->key(VK_XBUTTON2, 0);
         h->key('O', 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 9; h->key('O', 0);
         h->key('W', 1); h->key(VK_LCONTROL, 1); h->state(0, &btn, st, &attr); ok = ok && st[1] == 32767; h->key('W', 0); h->key(VK_LCONTROL, 0);
-        check(ok, "rebound in the file while running: X = U (middle mouse no longer bound), ZR = MOUSE5 or O, WALK = none");
+        check(ok, "rebound in the file while running: X = U (F no longer bound), ZR = MOUSE5 or O, WALK = none");
         /* issue #58: input = keyboard must still hot-reload controllers.ini, UTF-8 BOM + OEM punctuation + aliases parse cleanly */
         Sleep(1100);
         write_text(path, "\xEF\xBB\xBF[general]\r\ninput = keyboard\r\n[keyboard]\r\nplayer = none\r\nZR = .\r\n");
@@ -2412,17 +2420,17 @@ int nnpad_selftest(const NnHidHooks *h) {
         ok = !nnpad_present(0) && nnpad_kb_vk(9) == 0xBE;
         h->key(0xBE, 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 9; h->key(0xBE, 0);
         Sleep(1100);
-        write_text(path, "[general]\r\ninput = keyboard\r\n[keyboard]\r\nplayer = none\r\nZR = G\r\n");
+        write_text(path, "[general]\r\ninput = keyboard\r\n[keyboard]\r\nplayer = none\r\nZR = H\r\n");
         Sleep(1100); h->state(0, &btn, st, &attr);     /* reloads via nnpad_get -> nnpad_poll(0) even while input = keyboard */
-        ok = ok && nnpad_kb_vk(9) == 'G';
-        h->key('G', 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 9; h->key('G', 0);
+        ok = ok && nnpad_kb_vk(9) == 'H';
+        h->key('H', 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 9; h->key('H', 0);
         check(ok && nnpad_key_vk("LEFT_SHIFT") == VK_LSHIFT && nnpad_key_vk("CAPSLOCK") == 0x14 && nnpad_key_vk("RMB") == VK_RBUTTON && nnpad_key_vk("-") == 0xBD && nnpad_key_vk(";") == 0xBA,
               "input = keyboard reloads controllers.ini live; UTF-8 BOM, OEM punctuation ('.', '-', ';') and aliases parse to the right VKs");
         /* issue #97: numpad operators (NUMMINUS/NUMPLUS/...) and PLUS/MINUS/+ parse cleanly; unknown key names keep default instead of unbinding */
         Sleep(1100);
         write_text(path, "[general]\r\ninput = both\r\n[keyboard]\r\nplayer = none\r\nPLUS = PLUS\r\nMINUS = NUMMINUS\r\nX = NOTAKEY\r\nY = NOTAKEY, F\r\nSTICK_L = none\r\n");
         Sleep(1100); nnpad_poll(1);
-        ok = nnpad_kb_vk(10) == 0xBB && nnpad_kb_vk(11) == 0x6D && nnpad_kb_vk(2) == VK_MBUTTON && nnpad_kb_vk(3) == 'F' && nnpad_kb_vk(4) == 0;
+        ok = nnpad_kb_vk(10) == 0xBB && nnpad_kb_vk(11) == 0x6D && nnpad_kb_vk(2) == 'F' && nnpad_kb_vk(3) == 'F' && nnpad_kb_vk(4) == 0;
         h->key(0x6D, 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 11; h->key(0x6D, 0);
         h->key(0xBB, 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 10; h->key(0xBB, 0);
         ok = ok && nnpad_key_vk("+") == 0xBB && nnpad_key_vk("PLUS") == 0xBB && nnpad_key_vk("EQUALS") == 0xBB && nnpad_key_vk("MINUS") == 0xBD &&
@@ -2437,7 +2445,7 @@ int nnpad_selftest(const NnHidHooks *h) {
             write_text(p2, "[general]\r\nbutton_prompts = keyboard\r\n");
             cfg_ensure_keyboard_section(p2);
             size_t n2 = 0; char *t2 = read_file(p2, &n2);
-            check(t2 && strstr(t2, "button_prompts = keyboard") && strstr(t2, "[keyboard]") && strstr(t2, "ZR = SHIFT"),
+            check(t2 && strstr(t2, "button_prompts = keyboard") && strstr(t2, "[keyboard]") && strstr(t2, "RUN = SHIFT"),
                   "partial controllers.ini (launcher-created [general] only) keeps its setting and gets [keyboard] defaults appended");
             free(t2); DeleteFileA(p2);
         }

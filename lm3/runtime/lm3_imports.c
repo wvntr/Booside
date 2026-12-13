@@ -82,7 +82,7 @@ static void hid_EnqueueVibrationValue(Ctx *c) {
 
 /* nn::hid::GetNpadState(NpadFullKeyState *, id): the runtime's own, then at player 1's Discord's turn (presence.c) and,
  * with LM3_DEBUG, the debug menu's (debug_menu.c) */
-int lm3_debug_tick(Ctx *c, uint64_t pad); void lm3_debug_boot(void); int lm3_debug_on(void); void lm3_presence_tick(Ctx *c); void lm3_mouse_aim(Ctx *c, uint64_t out);
+int lm3_debug_tick(Ctx *c, uint64_t pad); void lm3_debug_boot(void); int lm3_debug_on(void); void lm3_presence_tick(Ctx *c); void lm3_mouse_aim(Ctx *c, uint64_t out); void lm3_quicker(void);
 /* graphics.ini hud = off (#118; game_shim_eh.c hud_hidden). The game picks the HUD's state only when a level starts or
  * the pause menu closes, so a change made in a level (the F1 panel) asks it again here, on the game's own thread: its
  * "show the HUD" function (main+0xcf8f0) for the HUD last shown, only while GameplayState (main+0x1c69230) is the top
@@ -110,6 +110,7 @@ static void hid_GetNpadState_tick(Ctx *c) {
     hud_option_tick(c);
     lm3_presence_tick(c);
     lm3_mouse_aim(c, out);
+    lm3_quicker();
     if (lm3_debug_on() && lm3_debug_tick(c, *(uint64_t *)(uintptr_t)(out + 8))) memset((void *)(uintptr_t)(out + 8), 0, 0x18);      /* buttons and sticks, as nnhid.c pad_gate */
 }
 

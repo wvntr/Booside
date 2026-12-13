@@ -838,7 +838,45 @@ static int fsr_reads_vt(VStage *fs, Tex *want_t, VTex *want_vt) {      /* the fr
 
 /* nvn_vk_draw.c draw_prepare, before its textures: notes the scene's draws (depth and camera), runs FSR at the first draw that
  * reads the finished scene (LM3's AAPostProcess TAA pass, or bloom downsample / tonemap as fallback) */
+static int fsr_scene_draw(Tex *c, Tex *d) {         /* a draw of the scene (opaque or transparent) */
+    if (!(c && d && !c->dead && !d->dead && c->vk && d->vk && c->b.width == d->b.width && c->b.height == d->b.height && c->b.width >= 640 && !wintex_is(c))) return 0;
+    VTex *vc = c->vk, *vd = d->vk;
+    return fsr_hdr(vc) && (vd->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && vc->samples == 1 && vd->samples == 1;
+}
+/* The scene's depth under the cursor, for the mouse aim (lm3/runtime/debug_menu.c): at each frame's end the row of
+ * texels the cursor is on goes to a mapped buffer.
+ * shortcut: read without a fence, so it is a frame or two old; a ring with fences if the exact frame ever matters */
+int display_cursor_ndc(float *x, float *y);          /* display.c */
+static struct { Tex *tex; LONG64 frame; VkBuffer buf; VMem mem; volatile LONG fmt, n, at; } g_cd;
+#define CD_ROW 8192
+static void cursor_depth(void) {
+    float x, y;
+    VTex *vd = g_cd.tex && g_cd.frame == F.frame && !g_cd.tex->dead ? g_cd.tex->vk : NULL;
+    if (!vd || vd->w > CD_ROW || !display_cursor_ndc(&x, &y) || fabsf(x) > 1.0f || fabsf(y) > 1.0f) { g_cd.fmt = 0; return; }
+    if (!g_cd.buf) g_cd.buf = vbuf_new(CD_ROW * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &g_cd.mem);
+    VkBufferImageCopy c; memset(&c, 0, sizeof c);
+    c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT; c.imageSubresource.layerCount = 1; c.imageExtent.width = (uint32_t)vd->w; c.imageExtent.height = c.imageExtent.depth = 1;
+    c.imageOffset.y = (int)((0.5f - y * 0.5f) * (float)(vd->h - 1));
+    pass_end(); cmd_begin();
+    vt_layout(vd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    vkCmdCopyImageToBuffer(R.cmd, vd->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_cd.buf, 1, &c);
+    fsr_barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_HOST_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+    g_cd.n = (LONG)vd->w; g_cd.at = (LONG)((x * 0.5f + 0.5f) * (float)(vd->w - 1));
+    g_cd.fmt = (LONG)vd->fmt;
+}
+int nvn_vk_cursor_row(int *at) { *at = (int)g_cd.at; return g_cd.fmt ? (int)g_cd.n : 0; }      /* any thread; the row's texels and which is under the cursor; 0 = not known */
+int nvn_vk_row_depth(int i, float *d) {              /* 0 near .. 1 far; 0 = not known */
+    LONG fmt = g_cd.fmt;
+    if (!fmt || i < 0 || i >= g_cd.n) return 0;
+    if (fmt == VK_FORMAT_D16_UNORM) { *d = (float)((volatile uint16_t *)g_cd.mem.map)[i] / 65535.0f; return *d > 0.0f; }
+    uint32_t v = ((volatile uint32_t *)g_cd.mem.map)[i];
+    if (fmt == VK_FORMAT_D24_UNORM_S8_UINT || fmt == VK_FORMAT_X8_D24_UNORM_PACK32) *d = (float)(v & 0xffffff) / 16777215.0f;
+    else memcpy(d, &v, 4);
+    return *d > 0.0f && *d <= 1.0f;
+}
 static void fsr_draw(VStage *fs) {
+    int scene = fsr_scene_draw(R.ncol ? R.col[0].tex : NULL, R.depth.tex);
+    if (scene) { g_cd.tex = R.depth.tex; g_cd.frame = F.frame; }
     if (!fsr_want()) return;
     if (R.cam_seq && F.cam_frame != F.frame) {      /* [hotelluigi] issue 96: camera latched per submission from h_cam_update */
         GameCam cam = game_cam_ring[R.cam_seq & 15u];
@@ -849,20 +887,17 @@ static void fsr_draw(VStage *fs) {
         }
     }
     Tex *c = R.ncol ? R.col[0].tex : NULL, *d = R.depth.tex;
-    if (c && d && !c->dead && !d->dead && c->vk && d->vk && c->b.width == d->b.width && c->b.height == d->b.height && c->b.width >= 640 && !wintex_is(c)) {
-        VTex *vc = c->vk, *vd = d->vk;
-        if (fsr_hdr(vc) && (vd->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && vc->samples == 1 && vd->samples == 1) {      /* a draw of the scene (opaque or transparent) */
-            F.depth = d; F.depth_frame = F.frame;
-            if (!R.cam_seq) {
-                const Range *u = &R.ubo[0][0];
-                if (u->addr && u->size >= 64 * 4) {
-                    const float *q = (const float *)P(u->addr);
-                    int jit = q[22] != 0.0f;      /* a perspective camera (projection row 3 = 0, 0, -1, 0); a jittered one wins over another in the frame */
-                    if (q[28] == 0.0f && q[29] == 0.0f && q[30] < -0.5f && q[31] == 0.0f && (F.cam_frame != F.frame || jit || !F.cam_jit)) { memcpy(F.c3, q, sizeof F.c3); F.cam_frame = F.frame; F.cam_jit = jit; }
-                }
+    if (scene) {
+        F.depth = d; F.depth_frame = F.frame;
+        if (!R.cam_seq) {
+            const Range *u = &R.ubo[0][0];
+            if (u->addr && u->size >= 64 * 4) {
+                const float *q = (const float *)P(u->addr);
+                int jit = q[22] != 0.0f;      /* a perspective camera (projection row 3 = 0, 0, -1, 0); a jittered one wins over another in the frame */
+                if (q[28] == 0.0f && q[29] == 0.0f && q[30] < -0.5f && q[31] == 0.0f && (F.cam_frame != F.frame || jit || !F.cam_jit)) { memcpy(F.c3, q, sizeof F.c3); F.cam_frame = F.frame; F.cam_jit = jit; }
             }
-            return;
         }
+        return;
     }
     int fx = fs && R.prog[1] ? stage_fx(&R.prog[1]->st[1]) : 0;
     int is_taa = fx == FX_TAA_T0 || fx == FX_TAA_T1;
@@ -1199,6 +1234,7 @@ static void fsr_mv_dump(Tex *depth, VTex *vd, int w, int h) {
 static void fsr_mv_streams(int from_cb, VStage *vs) { if (g_mvlog.on > 0 && !R.ncol && fsr_scene_depth()) { g_mvlog.cb_draws += from_cb != 0; g_mvlog.ssbo_draws += vs->ssbos != 0; } }
 /* nvn_vk_draw.c, at shutdown (the GPU is idle; the images went with the others) */
 static void fsr_shutdown(void) {
+    if (g_cd.buf) { g_cd.fmt = 0; vkDestroyBuffer(V.device, g_cd.buf, NULL); vmem_free(g_cd.mem); g_cd.buf = VK_NULL_HANDLE; }
     rt_shutdown(); fg_shutdown(); dlss_shutdown(); fsr4_shutdown(); xess_shutdown();
     for (int i = 0; i < 2; i++) { free(g_mv.s[i].b); free(g_mv.s[i].d); }
     memset(&g_mv, 0, sizeof g_mv);
@@ -1223,6 +1259,7 @@ static void fsr_shutdown(void) {
 }
 /* nvn_vk_draw.c vk_present2: a frame ends */
 static void fsr_present(void) {
+    cursor_depth();
     if (F.ran != F.frame) game_fsr_w = game_fsr_h = 0;      /* a frame without FSR: the game stops jittering (a later run starts it again, with a reset) */
     if (!fsr_want() && F.img[FI_OUT].vt) {                  /* turned off: its images go (the frames in flight keep them alive, vt_garbage) */
         for (int i = 0; i < FI_N; i++) if (F.img[i].vt) vt_garbage(F.img[i].vt);

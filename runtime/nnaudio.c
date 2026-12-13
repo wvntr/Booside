@@ -47,6 +47,7 @@
 #include "runtime.h"
 #include "hostrt.h"
 #include "gfx_options.h"
+#include "console.h"
 
 #define A0 (c->x[0])
 #define A1 (c->x[1])
@@ -371,6 +372,7 @@ static void audio_OpenDefaultAudioOut(Ctx *c) {       /* (AudioOut *, nn::os::Sy
 #else
     const char *host = g_wave ? "SDL audio device open" : "no host device";
 #endif
+    console_log(g_wave ? 'I' : 'W', "Audio Open", "%s: %d Hz, %d channels", !g_wave ? "No output device, no sound" : g_sdl ? "SDL3" : "waveOut", g_rate, g_channels);
     printf("nn::audio: OpenDefaultAudioOut: game asks %u Hz, %u channels -> %d Hz, %d channels, 16-bit, %s\n",
            want_rate, want_channels, g_rate, g_channels, host);
     RET(0);

@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "gfx_options.h"
+#include "console.h"
 #ifndef L1_LATENCY_DEFAULT
 #define L1_LATENCY_DEFAULT 0      /* track L1: normal (coordinator 2026-10-14); low is an option */
 #endif
@@ -141,6 +142,9 @@ static const char *const k_default_ini =
 ";   on: the frame rate and the average frame time of the last second at the top right of the picture (Vulkan), in\r\n"
 ";   the window title ('.. fps - 16.67 ms per frame') and as a 'frame-time:' line in the log. Also a row of the F1 menu.\r\n"
 "frame_time_overlay = off\r\n"
+"; menu_pause = on | off\r\n"
+";   on: the game stops while the F1 window is open. off: it goes on.\r\n"
+"menu_pause = on\r\n"
 "\r\n"
 "; frame_rate = 30 .. 960\r\n"
 ";   30: the game as made. 40 .. 960: the game's frame time and pacing follow this rate while game speed stays real time\r\n"
@@ -357,6 +361,7 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         else if (!_stricmp(key, "shadow_scale")) { float v = (float)atof(val); if (v >= 1.0f && v <= 4.0f) o->shadow_scale = v; }
         else if (!_stricmp(key, "ray_tracing")) o->ray_tracing = ray_tracing_of(val);      /* [hotelluigi] experimental hardware ray tracing */
         else if (!_stricmp(key, "anisotropic_filtering") || !_stricmp(key, "texture_lod_bias")) { }      /* [witchtime] keys of older files: not used any more */
+        else if (!_stricmp(key, "menu_pause")) o->menu_runs = !_stricmp(val, "off");
         else if (!_stricmp(key, "frame_time_overlay")) o->overlay = !_stricmp(val, "on") || !strcmp(val, "1");
         else if (!_stricmp(key, "profile")) o->profile = !_stricmp(val, "low");
         else if (!_stricmp(key, "shader_wait")) o->shader_skip = !_stricmp(val, "skip");
@@ -444,6 +449,12 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     printf("graphics profile: %s\n", o->profile == 1 ? "low (weak or integrated GPU): resolution_scale=" GFX_LOW_SCALE_TEXT ", the game's own texture filtering, vsync=clock, deband=off; these keys of the file are not used"
                                                      : "custom (every key of graphics.ini as written; 'profile = low' is the set for a weak or integrated GPU)");
     static const char *const k_win[3] = {"windowed", "borderless", "fullscreen"}, *const k_vs[6] = {"clock", "on", "off", "mailbox", "display", "auto"}, *const k_rt[3] = {"off", "path_tracing", "hybrid"};
+    console_log('I', "Configuration Load", "%s", o->path);
+    console_log('I', "Configuration LogValueChange", "Graphics backend set to: %s", o->renderer ? "OpenGL" : "Vulkan");
+    console_log('I', "Configuration LogValueChange", "Window set to: %s %dx%d", k_win[o->window_mode], o->width, o->height);
+    console_log('I', "Configuration LogValueChange", "Frame rate set to: %d", o->frame_rate);
+    console_log('I', "Configuration LogValueChange", "Vertical sync set to: %s", k_vs[o->present]);
+    console_log('I', "Configuration LogValueChange", "Internal resolution set to: %s, %.2fx", o->handheld ? "720p" : "1080p", o->scale);
     printf("graphics options: %s (%s): renderer=%s window=%s %dx%d vsync=%s gpu=%s console_mode=%s resolution_scale=%.2f shadow_scale=%.2f ray_tracing=%s anisotropic_filtering=%d frame_time_overlay=%s aspect=%s%s\n", o->path,
            written ? "written with the defaults" : f ? "read" : "NOT readable, defaults used", o->renderer ? "opengl" : "vulkan", k_win[o->window_mode], o->width, o->height, k_vs[o->present],
            o->gpu[0] ? o->gpu : "auto", o->handheld ? "handheld" : "docked", o->scale, o->shadow_scale, k_rt[o->ray_tracing], o->aniso, o->overlay ? "on" : "off", o->aspect_stretch ? "stretch" : "keep", unknown ? " (lines with an unknown key were ignored)" : "");
@@ -639,7 +650,7 @@ int gfx_option_set(const char *key, const char *val) {
     g_opt.model_lod_high = t.model_lod_high; g_opt.no_film_grain = t.no_film_grain; g_opt.no_deband = t.no_deband; g_opt.upscaler = t.upscaler;
     g_opt.sharpness = t.sharpness; g_opt.frame_gen = t.frame_gen; g_opt.frame_gen_on = t.frame_gen_on;
     g_opt.frame_gen_kind = t.frame_gen_kind; g_opt.frame_gen_no_hud = t.frame_gen_no_hud;
-    g_opt.hdr = t.hdr; g_opt.hdr_scrgb = t.hdr_scrgb; g_opt.hdr_paper_white = t.hdr_paper_white; g_opt.hdr_peak = t.hdr_peak; g_opt.hdr_srgb = t.hdr_srgb; g_opt.overlay = t.overlay;      /* [witchtime] nvn_vk_draw.c reads them at every present */
+    g_opt.hdr = t.hdr; g_opt.hdr_scrgb = t.hdr_scrgb; g_opt.hdr_paper_white = t.hdr_paper_white; g_opt.hdr_peak = t.hdr_peak; g_opt.hdr_srgb = t.hdr_srgb; g_opt.overlay = t.overlay; g_opt.menu_runs = t.menu_runs;      /* [witchtime] nvn_vk_draw.c reads them at every present */
     printf("graphics options: %s = %s written to %s\n", key, val, path);
     fflush(stdout);
     return 1;

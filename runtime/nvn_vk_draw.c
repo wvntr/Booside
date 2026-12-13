@@ -192,6 +192,7 @@ static void vkd_device_info(VkDeviceCreateInfo *di, const VkExtensionProperties 
         if (amd_sc) mx_quadtest_set(6);              /* [issue 131] that compiler gets the fragment SHFL's neighbours wrong the usual way */
         if (mx_quadtest()) printf("nvn_vk: fragment quad reads (SHFL): variant %d%s (issue 131; HL_VK_QUADTEST=0 = the usual way)\n", mx_quadtest(), getenv("HL_VK_QUADTEST") ? " (HL_VK_QUADTEST)" : ": AMD's driver for RDNA 2 and older");
         D.dyn_a2c = D.has_eds3 && (D.has_gpl || (e && e[0] ? atoi(e) != 0 : !(amd_sc || intel_old)));      /* the libraries hold no alpha to coverage: always dynamic with them */
+        console_log('N', "Gpu PrintGpuInformation", "%s (Vulkan %u.%u.%u, %s %s)", V.props.deviceName, VK_API_VERSION_MAJOR(V.props.apiVersion), VK_API_VERSION_MINOR(V.props.apiVersion), VK_API_VERSION_PATCH(V.props.apiVersion), D.drv.driverName, D.drv.driverInfo);
         printf("nvn_vk: driver: %s, %s (id %d); alpha to coverage: %s\n", D.drv.driverName, D.drv.driverInfo, (int)D.drv.driverID,
                !D.has_eds3 ? "in the pipeline key" : D.dyn_a2c ? (e && e[0] && !atoi(e) && D.has_gpl ? "dynamic state (HL_VK_DYN_A2C=0 needs whole pipelines: HL_VK_GPL=0)" : "dynamic state") : e && e[0] ? "in the pipeline key (HL_VK_DYN_A2C=0)" : amd_sc ? "in the pipeline key: AMD's driver for RDNA 2 and older applies it while the dynamic state says off (issue 50)" : "in the pipeline key: Intel Windows driver below 101.5000 (issue 55)");
     }
@@ -1395,6 +1396,8 @@ static float rs_shadow_scale(void) {
     }
     return g_rs_sh;
 }
+static float g_pic[4] = {0, 0, 1, 1};                 /* where the picture is in the window, x y w h, the window = 1 */
+void nvn_vk_picture(float r[4]) { memcpy(r, g_pic, sizeof g_pic); }
 /* [witchtime] aspect ratios (RECOMPS_ASPECT, game_shim_eh.c; Witch Time's docs/STATUS.md "Aspect ratios"): wider than 16:9 the game's
  * window is wider, but its scene targets keep 16:9 sizes (1600x896 ...) and are stretched into it: such a target (of
  * the 16:9 class, not of the window's) is made this much wider again, so the scene has the window's pixels across */
@@ -7479,9 +7482,8 @@ static void xfer_wait(void) {                  /* a transfer write before anothe
     vkCmdPipelineBarrier(R.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
 }
 static void overlay_draw(VkImage dst) {                /* dst: the swapchain image, or in HDR the 8-bit picture (finding 147) */
-    if (g_ovl.on < 0) g_ovl.on = !(getenv("HL_VK_PROGRESS") && !atoi(getenv("HL_VK_PROGRESS")));
-    if ((!g_ovl.on && !g_ovl.screen) || g_ovl.thick <= 0) return;
-    if (g_ovl.screen) return;                                  /* the first-start screen, bar included, is the panel (pcm_vk_draw) */
+    if (g_ovl.on < 0) g_ovl.on = getenv("HL_VK_PROGRESS") && atoi(getenv("HL_VK_PROGRESS"));      /* test aid: the window is the game's */
+    if (!g_ovl.on || g_ovl.screen || g_ovl.thick <= 0) return;
     if (g_ovl.thick < 8) g_ovl_frames++;
     VkImageSubresourceRange sr2 = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     if (!g_ovl.made) {
@@ -7556,7 +7558,7 @@ static struct {
  * 3440x1440 on an RX 9070 XT. HL_DEBAND = 0 | 1 | alt (every other 30 frames, an A/B in one run) wins. */
 #define DEBAND_RADIUS_2160 32.0f
 #define DEBAND_THRESHOLD 0.02f
-static int g_present_pic;                          /* this present goes through the 8-bit picture (HDR or the deband): nvn_vk_pcmenu.c reads it under the panel */
+static int g_present_pic;                               /* this present goes through the 8-bit picture (HDR or the deband) */
 static int deband_want(LONG64 frame) {
     static int env = -2;
     if (env == -2) { const char *e = getenv("HL_DEBAND"); env = !e ? -1 : !strcmp(e, "alt") ? 2 : atoi(e) != 0; if (e) { printf("nvn_vk: HL_DEBAND=%s\n", e); fflush(stdout); } }
@@ -7951,8 +7953,16 @@ static void hdr_pass(uint32_t index, VkImage pic) {
 }
 static void vk_present2(void *arg, int progress);
 static PresentJob g_pcm_last; static void pcm_vk_draw(VkImage tgt); static void pcm_vk_free(void); static void pcm_upload(int wait);      /* [witchtime] the PC menu (nvn_vk_pcmenu.c) */
-void pcmenu_prep_show(int pct, long long done, long long total, int eta, int reading, const char *info);      /* pcmenu.c: the first-start screen */
-void pcmenu_prep_hide(void);
+/* the first start prepares every shader while the game waits: the console says how far it is, the window stays the game's */
+static void prep_say(int pct, long long done, long long total, int eta) {
+    static int said = -1;
+    static ULONGLONG at;
+    ULONGLONG now = GetTickCount64();
+    if (pct == said || now - at < 1000) return;
+    said = pct; at = now;
+    if (eta >= 0) console_log('I', "Gpu PrepareShaders", "%d%% (%lld/%lld), %d:%02d left", pct, done, total, eta / 60, eta % 60);
+    else console_log('I', "Gpu PrepareShaders", "%d%% (%lld/%lld)", pct, done, total);
+}
 int pcmenu_kind(void); static void pcm_debug_present(void);
 /* Session 14: THE KEPT PRESENT. vk_present2 has blitted and submitted the frame; when display.c says the frame is to be shown
  * at the next tick, vkQueuePresentKHR is not called there: what it needs is kept here and the vsync thread posts
@@ -8039,7 +8049,7 @@ static void boot_shaders_hold(int at_present) {
         if (!g_prep_marked) pcache_save_at(1, 1);
         return;
     }
-    LONG64 t0 = tk(), tlog = t0, dn0 = dn;
+    LONG64 t0 = tk(), dn0 = dn;
     int stopped = 0;
     printf("nvn_vk_prep: FIRST-RUN PREPARATION: %s (first start here, a new driver, or new game data): holding at boot until all %lld queued shader stages are ready; %d workers\n",
            g_prep_marked ? "cached shader load still running" : g_prep_marker, (long long)tot, g_pw_nthread);
@@ -8049,8 +8059,6 @@ static void boot_shaders_hold(int at_present) {
     void *prev_bar = g_ovl.bar_arg;
     g_ovl.bar_arg = &dummy;
     g_ovl.screen = 1;
-    char info[96];
-    snprintf(info, sizeof info, "Vulkan  \xC2\xB7  %s  \xC2\xB7  %s", V.props.deviceName, D.drv.driverName);
     for (;;) {
         EnterCriticalSection(&g_sh_lock);
         dn = g_jq_done + g_bq_done; tot = g_jq_queued + g_bq_queued;
@@ -8063,15 +8071,9 @@ static void boot_shaders_hold(int at_present) {
         int pct = (int)(f * 100.0);
         LONG64 made = dn - dn0;
         int eta = made > 20 && el > 2.0 ? (int)(el * (double)(tot - dn) / (double)made) : -1;
-        pcmenu_prep_show(pct, (long long)dn, (long long)tot, eta, 0, info);
+        prep_say(pct, (long long)dn, (long long)tot, eta);
         if ((V.swapchain || swapchain_create()) && V.extent.width > 0 && V.extent.height > 0) {
-            pcm_upload(1);
             present_progress((float)f);
-        }
-        if (tk() - tlog > 10 * fq.QuadPart) {
-            tlog = tk();
-            printf("nvn_vk_prep: first-run screen: %d %%, %lld of %lld stages, %.0f s so far, about %d s left\n", pct, (long long)dn, (long long)tot, el, eta);
-            fflush(stdout);
         }
         for (int w = 0; w < 5; w++) {
             if (g_display_close || g_m4_quit) break;
@@ -8084,11 +8086,11 @@ static void boot_shaders_hold(int at_present) {
     }
     g_ovl.screen = 0;
     g_ovl.bar_arg = prev_bar;
-    pcmenu_prep_hide();
     double el = (double)(tk() - t0) / (double)fq.QuadPart;
     if (stopped) {
         printf("nvn_vk_prep: FIRST-RUN PREPARATION STOPPED after %.1f s (the window was closed): %lld of %lld stages done; the next start goes on from the stage records and the cache\n", el, (long long)dn, (long long)tot);
     } else {
+        console_log('I', "Gpu PrepareShaders", "Ready in %.0f s", el);
         printf("nvn_vk_prep: FIRST-RUN PREPARATION FINISHED in %.1f s on %d workers: %lld stage jobs; the pipeline cache and the marker are written now\n", el, g_pw_nthread, (long long)dn);
         pcache_save_at(1, 1);
     }
@@ -8101,14 +8103,12 @@ static void prep_first_hold(LONG64 frame) {
     if (mode || !g_prep_thread || g_prep_marked || g_prep_limited || !g_ovl.bar_arg) { done = 1; if (frame < 3) printf("nvn_vk_prep: first-run screen not shown: %s\n", mode == 1 ? "shader_prepare = background" : mode == 2 ? "shader_prepare = off" : !g_prep_thread ? "the preparation is off" : g_prep_marked ? "the marker of an earlier run is there: everything was prepared for this GPU, driver and version; straight to the game" : "test limit"); return; }
     if (g_prep_state == 2 || g_prep_state == 3) { done = 1; return; }
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-    LONG64 t0 = tk(), tlog = t0;
+    LONG64 t0 = tk();
     int stopped = 0;
     done = 1;
     printf("nvn_vk_prep: FIRST-RUN PREPARATION: no marker %s for this GPU, driver and version (first start here, a new driver, or new game data): the game is held at its first frame (%lld) until every shader is prepared; %d workers at normal priority\n", g_prep_marker, (long long)frame, g_pw_nthread);
     fflush(stdout);
     g_ovl.screen = 1;
-    char info[96];
-    snprintf(info, sizeof info, "Vulkan  \xC2\xB7  %s  \xC2\xB7  %s", V.props.deviceName, D.drv.driverName);
     for (;;) {
         int st = g_prep_state;
         if (st == 2 || st == 3) break;
@@ -8122,18 +8122,16 @@ static void prep_first_hold(LONG64 frame) {
         else f = 0.10 + 0.90 * (qd > 0 ? (double)dn / (double)(qd + left_files * 90) : 0.0);
         if (f > 0.999) f = 0.999;
         int pct = (int)(f * 100.0), eta = f > 0.03 && el > 3 ? (int)(el * (1.0 - f) / f) : -1;
-        pcmenu_prep_show(pct, (long long)dn, (long long)(qd + left_files * 90), eta, st == 5 || !g_prep_nfiles, info);
-        pcm_upload(1);                                 /* its pixels into the staging buffer (render thread, as here) */
+        prep_say(pct, (long long)dn, (long long)(qd + left_files * 90), eta);
         present_progress((float)f);
-        if (tk() - tlog > 10 * fq.QuadPart) { tlog = tk(); printf("nvn_vk_prep: first-run screen: %d %%, %lld of about %lld stages, %.0f s so far, about %d s left\n", pct, (long long)dn, (long long)(qd + left_files * 90), el, eta); fflush(stdout); }
         Sleep(100);
     }
     g_prep_urgent = 0;
     g_ovl.screen = 0;
-    pcmenu_prep_hide();
     double el = (double)(tk() - t0) / (double)fq.QuadPart;
     if (stopped) printf("nvn_vk_prep: FIRST-RUN PREPARATION STOPPED after %.1f s (the window was closed): the pipeline cache is saved on the exit path, no marker: the next start goes on from the stage records and the cache\n", el);
     else {
+        console_log('I', "Gpu PrepareShaders", "Ready in %.0f s", el);
         printf("nvn_vk_prep: FIRST-RUN PREPARATION FINISHED in %.1f s on %d workers (state %d): %lld stage jobs; the pipeline cache and the marker are written now; pipelines of pairs never drawn on this PC are NOT made here (linked at their first loading screen)\n", el, g_pw_nthread, g_prep_state, (long long)g_pq_done);
         if (InterlockedExchange(&g_pcsave_want, 0)) pcache_save_at(1, 1);
     }
@@ -8345,6 +8343,7 @@ swap: ;
                 }
             }
             g_hdr.rect[0] = (float)b.dstOffsets[0].x; g_hdr.rect[1] = (float)b.dstOffsets[0].y; g_hdr.rect[2] = (float)(b.dstOffsets[1].x - b.dstOffsets[0].x); g_hdr.rect[3] = (float)(b.dstOffsets[1].y - b.dstOffsets[0].y);
+            g_pic[0] = g_hdr.rect[0] / (float)V.extent.width; g_pic[1] = g_hdr.rect[1] / (float)V.extent.height; g_pic[2] = g_hdr.rect[2] / (float)V.extent.width; g_pic[3] = g_hdr.rect[3] / (float)V.extent.height;
             if (g_pt_on > 0) pt_mark((int)V.extent.width, (int)V.extent.height, 0, 0, 0, 1, 2);
             vkCmdBlitImage(R.cmd, src->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tgt, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);      /* PR #8: src = vt, or the last reduction step */
         } else { VkClearColorValue z; memset(&z, 0, sizeof z); z.float32[3] = 1.0f; vkCmdClearColorImage(R.cmd, tgt, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &z, 1, &sr); }

@@ -108,28 +108,74 @@ void h_taa_jitter(Ctx *c) {
     if (sy > 0.0f && sy != 1.0f) c->v[1].f[0] /= sy;
 }
 
-/* Unused since the mouse aim turns Luigi through the right stick (debug_menu.c lm3_mouse_aim); kept until the next
- * change to the lifted code, since removing the override relifts the whole game. Was: the mouse aim (matrix = 0: not aiming). The game rewrites Luigi's
- * heading every frame after the pad read (standing still it turns him back), so the aim goes in here, as his transform is
- * set: the matrix is turned about Z to face (x, y), and the controller's heading is left at the same turn. */
-__declspec(dllexport) struct { uint64_t matrix, heading; float x, y; uint16_t turn; } game_aim;
-void f_7100952c00(Ctx *c);
-void h_set_transform(Ctx *c) {
-    if (game_aim.matrix && c->x[0] + 8u == game_aim.matrix) {
-        float *m = (float *)(uintptr_t)c->x[1];                 /* rows: X axis, Y axis, Z axis, position */
-        float len = __builtin_sqrtf(m[0] * m[0] + m[1] * m[1]);
-        if (len > 1e-3f) {
-            float co = (m[0] * game_aim.x + m[1] * game_aim.y) / len, si = (m[0] * game_aim.y - m[1] * game_aim.x) / len;
-            for (int r = 0; r < 3; r++) {
-                float x = m[r * 4], y = m[r * 4 + 1];
-                m[r * 4] = x * co - y * si;
-                m[r * 4 + 1] = x * si + y * co;
-            }
-            *(uint16_t *)(uintptr_t)game_aim.heading = game_aim.turn;
-            *(uint16_t *)(uintptr_t)(game_aim.heading + 2u) = game_aim.turn;
-        }
+/* Luigi's turn (patched in at 0x710073ff00, dump2native/src/game.cpp patches()): x20 his controller, x8 the turn his
+ * controls asked for this frame, x8 out the new heading (+0x98, 0x10000 a full turn from +X). With the mouse aim on
+ * (debug_menu.c lm3_mouse_aim) the heading is the cursor's: he faces it at once, through the game's own turn. */
+__declspec(dllexport) struct { uint64_t ctl; uint16_t heading, pitch; volatile uint8_t on, keys, run; volatile uint32_t asked; } game_aim;      /* on: he faces the cursor now; keys: he is moved with the keyboard; run: its run key is held; asked: counts the frames his controls were read */
+void h_luigi_turn(Ctx *c) {
+    uint32_t now = *(const uint16_t *)(uintptr_t)(c->x[20] + 0x98);
+    c->x[9] = now;
+    int aim = game_aim.on && c->x[20] == game_aim.ctl;
+    c->x[8] = aim ? game_aim.heading : (uint32_t)(now + (uint32_t)c->x[8]);
+    if (aim) *(uint16_t *)(uintptr_t)(c->x[20] + 0x9a) = game_aim.heading;     /* the heading he turns toward */
+}
+
+/* f_710030ee40: steps an angle toward its target, x1 the angle written, x2 {the angle, its target} (u16s). Luigi's
+ * heading (+0x98) is stepped toward +0x9a by it as he walks; with the mouse aim both are the cursor's. Keys change his way
+ * at once where a thumb takes a while to cross the stick, so with them he turns KEYS_TURN times as fast (v0: the frame's
+ * time). */
+#define KEYS_TURN 2.0f
+void f_710030ee40(Ctx *c);
+void h_angle_step(Ctx *c) {
+    if (game_aim.on && c->x[1] == game_aim.ctl + 0x98) {
+        *(uint16_t *)(uintptr_t)c->x[1] = game_aim.heading;
+        *(uint16_t *)(uintptr_t)(game_aim.ctl + 0x9a) = game_aim.heading;
+        return;
     }
-    f_7100952c00(c);
+    if (game_aim.keys && c->x[1] == game_aim.ctl + 0x98) c->v[0].f[0] *= KEYS_TURN;
+    f_710030ee40(c);
+}
+
+/* f_710030ea80, f_710030fa70 (the walk that can become a run): the walk's velocity for this frame, x0 the walk, x2 the
+ * heading (+0x98 of the controller). Walk +0x20: 1 = he walks the way he faces (no Poltergust in use), 0 = the way his
+ * controls ask for (the game's own sidestep). From standing to his full 3.0 took 0.24 s: below that speed (his
+ * velocity is at x2 +0x34) the step gets WALK_START times the frame's time (v0). With the mouse aim he faces the cursor, so it is always the second; the run
+ * needs it too, it is cut while the way he goes is over 10 degrees off the way asked for. */
+#define WALK_START 2.0f
+static void walk_asked(Ctx *c, void (*step)(Ctx *)) {
+    if (c->x[2] != game_aim.ctl + 0x98) { step(c); return; }
+    const float *v = (const float *)(uintptr_t)(c->x[2] + 0x34);
+    if (v[0] * v[0] + v[1] * v[1] < 2.9f * 2.9f) c->v[0].f[0] *= WALK_START;
+    uint8_t *faced = (uint8_t *)(uintptr_t)(c->x[0] + 0x20), was = *faced;
+    if (game_aim.on) *faced = 0;
+    step(c);
+    *faced = was;
+}
+void f_710030ea80(Ctx *c);
+void f_710030fa70(Ctx *c);
+void h_walk_step(Ctx *c) { walk_asked(c, f_710030ea80); }
+/* Walk +0x1c is the run: counted up in seconds while he walks at full tilt, from -1.74; from 0 on he runs, from 1 at full
+ * speed. With the keyboard the run key says it: held just below 0 until the game itself starts the run, then full. */
+void h_run_step(Ctx *c) {
+    if (game_aim.keys && c->x[2] == game_aim.ctl + 0x98) {
+        float *run = (float *)(uintptr_t)(c->x[0] + 0x1c);
+        *run = !game_aim.run ? -1.0f : *run > 0.0f ? 1.0f : -1e-4f;
+    }
+    walk_asked(c, f_710030fa70);
+}
+
+/* f_710033c510: turns player 1's input into what he should do this frame, in his controls object (x0): +0x40a the way to
+ * face, +0x40c the way to walk, +0x664 the aim's pitch (positive = down). His body and the Poltergust both follow these, so
+ * the mouse aim goes in here: changing only the body's heading leaves the Poltergust aimed the old way. The way to walk
+ * stays the movement keys': pulling is walking away from where he faces (f_710030e060). */
+void f_710033c510(Ctx *c);
+void h_player_controls(Ctx *c) {
+    uint64_t q = c->x[0];
+    f_710033c510(c);
+    game_aim.asked++;
+    if (!game_aim.on || *(const uint64_t *)(uintptr_t)(game_aim.ctl + 0x70) != q + 0x78) return;
+    *(uint16_t *)(uintptr_t)(q + 0x40a) = game_aim.heading;
+    *(uint16_t *)(uintptr_t)(q + 0x664) = game_aim.pitch;
 }
 
 /* RenderCamera::Update (f_710067b130): advances the TAA jitter phase once per main-scene update (byte at +648 != 0)
@@ -168,34 +214,33 @@ void h_cam_update(Ctx *c) {
 typedef struct { volatile uint64_t dst, prev; } GameMvPair;
 __declspec(dllexport) GameMvPair game_mv_pairs[1 << 16];
 
-/* graphics.ini frame_rate = 60 .. 120: the game's step keeps the time a hitch takes (cutscene sound ahead of the picture).
+/* The game's step keeps the time a hitch takes (cutscene sound ahead of the picture).
  * FrameTimer::Update (0x79f320) steps by 0.8 x the last step + 0.2 x the mean of the middle 7 of the last 11 frame times
  * (main+0x13c91ec, +0x13c90a8), so a long frame is left out of the mean and its time is never stepped, while Wwise plays
- * the cutscene's sound on in real time. A console at 30 fps does not hitch; a PC at 60 and above does, and every hitch put the
+ * the cutscene's sound on in real time. A console does not hitch; a PC does, at any frame rate, and every hitch put the
  * picture further behind (measured, 100 ms hitches: 95 ms each lost at 120 fps). Here the time not stepped is owed: what
- * is over one step is paid at once, in steps of at most 1/30 s (the game's own at 30 fps), so a hitch's time lands within
+ * is over one step is paid at once, in steps of at most 1/30 s (at 30 fps and below: the game's own plus 1/30 s), so a hitch's time lands within
  * a few frames of it (one just before a cutscene's sound starts must not put the picture ahead); the rest, the jitter of
  * frames, an eighth a frame, so the game's smoothing still smooths. The timer (main+0x1c73e78), as
  * floats: [2] this frame's time in s (the game caps it at 0.35), [3] the time scale, [4] step x scale, [5] step; [5] is
- * also the game's "last step", so its own value goes back before it runs again. 30 fps (the game as made): unchanged. */
+ * also the game's "last step", so its own value goes back before it runs again. */
+__declspec(dllexport) volatile float game_speed = 1.0f;       /* debug_menu.c lm3_quicker: doors and menus run faster; the owed time above is real time */
 void f_710079f320(Ctx *c);
 void h_frame_timer(Ctx *c) {
-    static int on = -1;
     static float own;
     static double owed;
     float *t = (float *)(uintptr_t)0x7101c73e78ULL;
-    if (on < 0) on = *(const float *)(uintptr_t)0x71013c94dcULL != 100.0f / 3.0f;      /* the frame time lm3_imports.c sets for 60 and above */
-    if (!on) { f_710079f320(c); return; }
     if (own > 0.0f) t[5] = own;
     f_710079f320(c);
     own = t[5];
     owed += (double)t[2] - own;
     if (owed > 1.0) owed = 1.0; else if (owed < -1.0) owed = -1.0;      /* a stall longer than a second is not made up */
-    double pay = owed > own ? owed - own : owed / 8.0, most = 1.0 / 30.0 - own;
+    double pay = owed > own ? owed - own : owed / 8.0, most = own > 0.025 ? 1.0 / 30.0 : 1.0 / 30.0 - own;
     if (pay > most) pay = most > 0.0 ? most : 0.0; else if (pay < -0.5 * own) pay = -0.5 * own;
     owed -= pay;
     t[5] = own + (float)pay;
-    t[4] = t[5] * t[3];
+    t[4] = t[5] * t[3] * game_speed;
+    t[2] *= game_speed;
 }
 
 /* Gallery / FE synchronous archive unload (Archive::Unload, 0x1e6f0, vtable 0x1692190+0x18): when an entity is marked

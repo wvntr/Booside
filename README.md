@@ -68,10 +68,10 @@ If you have an `.xci` / `.nsp` instead, run this once to build from it:
 
 | Path | Description |
 |---|---|
-| [`launcher/`](launcher) | The launcher (`booside.exe`) |
-| [`runtime/`](runtime) | Runs the translated game on PC: graphics, audio, input, menus |
+| [`launcher/`](launcher) | Self-explanatory |
+| [`runtime/`](runtime) | Shenanigans to run the translated game on PC with compatible SFX, GFX & input.  |
 | [`lm3/`](lm3) | Code and lists made for Luigi's Mansion 3 only |
-| [`dump2native/`](dump2native) | `dump2native`: unpacks, checks, translates, compiles and links your dump |
+| [`dump2native/`](dump2native) | `dump2native` is the system that makes the game native... duh, you should start reading file names, silly. |
 | [`config/`](config) | Default settings |
 | [`scripts/ghidra/`](scripts/ghidra) | Ghidra scripts for reverse engineering |
 

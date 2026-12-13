@@ -39,8 +39,13 @@ const std::vector<HostOverride> HOST_OVERRIDES = {
     {0x7100442a40, "taa_jitter"},
     // RenderCamera::Update (f_710067b130): publish the main 3D scene camera's matrices to game_cam_ring for upscaling and frame generation
     {0x710067b130, "cam_update"},
-    // set transform (f_7100952c00): the mouse aim turns Luigi's matrix after the game's own heading logic has run
-    {0x7100952c00, "set_transform"},
+    // the mouse aim: the heading step, the velocity of the two walks (reached through pointers) and the player's controls
+    {0x710030ee40, "angle_step"},
+    {0x710030ea80, "walk_step"},
+    {0x710030fa70, "run_step"},
+    {0x710033c510, "player_controls"},
+    // not a function: the target of the bl patched in at 0x710073ff00 (Luigi's turn), see patches()
+    {0x710073ff04, "luigi_turn"},
     // the HUD's two "which state now" functions (reached through pointers only): graphics.ini hud = off sends story play
     // to the state the game itself uses before the save's mbHUDUnlocked is set (#118)
     {0x71000cf8f0, "hud_state_a"},
@@ -66,6 +71,11 @@ void patches(Image& im) {
         {0x71007a9d4c, 0x91002268, 0x94000001, "job group wait spin: bl h_group_wait"},
         {0x71007a9d50, 0x88dffd08, 0xd503201f, "job group wait spin: nop"},
         {0x71007a9d54, 0x35ffffc8, 0xd503201f, "job group wait spin: nop"},
+        // the player state machine f_710073ab20 turns Luigi once a frame: heading (+0x98) += the turn its controls asked
+        // for (ldrh w9, [x20, #0x98]; add w8, w9, w8; strh w8, [x20, #0x98]). The load becomes a bl to h_luigi_turn (the
+        // mouse aim gives the heading itself) and the add a nop
+        {0x710073ff00, 0x79413289, 0x94000001, "luigi turn: bl h_luigi_turn"},
+        {0x710073ff04, 0x0b080128, 0xd503201f, "luigi turn: nop"},
     };
     for (const P& p : PATCHES) {
         std::optional<uint32_t> got;

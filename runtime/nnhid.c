@@ -525,11 +525,11 @@ static int player_connected(uint32_t id) {
 }
 
 /* [Recomps#1] one bound key or mouse button down; the click that captured the mouse for the camera does not count (display.c) */
-int display_mouse_hold(void);
+int display_mouse_down(int vk);
 static int kb_down(int vk) {
     if (!vk) return 0;
     if (g_kb_test_on) return g_kb_test[vk & 0xff];
-    if ((vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2) && display_mouse_hold()) return 0;
+    if (vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2) return display_mouse_down(vk);
     return (GetAsyncKeyState(vk) & 0x8000) != 0;
 }
 /* Player 1 gets the test scripts (HL_PRESS / HL_SCRIPT / HL_SEQ); the keyboard's player gets the real keys. */
@@ -569,6 +569,27 @@ static void mouse_want(void) {
 }
 static int g_used = -1;                                     /* the device player 1 used last: 0 pad, 1 keyboard / mouse, -1 none yet */
 int nnhid_pad_in_use(void) { return g_used == 0; }
+int nnhid_run_held(void) { return g_keyboard_player >= 0 && key_for((uint32_t)g_keyboard_player, 0, 25); }
+/* The keys that mean one thing while Luigi is played and another in menus, talk and cutscenes: BURST (Space) is ZL + ZR or
+ * A, PLUS (Esc) is Plus or B, A (E) is A, the Strobulb, or X when there is something to use. What one is when it goes down it stays until both are let go: the Esc that pauses does not
+ * also leave the pause menu. In a cutscene both are Minus, which skips it. */
+static int g_kb_test_play = -1;                          /* the self-test's answer for the game: 1 played, 0 not; -1 = ask the game */
+void nnhid_kb_test_play(int play) { g_kb_test_play = play; }
+static uint64_t kb_by_place(uint32_t id, uint64_t buttons) {
+    int lm3_in_control(void), lm3_can_use(void), lm3_in_cutscene(void);      /* debug_menu.c */
+    static int play = 1, skip, use, held;
+    int burst = key_for(id, 0, 26), plus = key_for(id, 0, 10);
+    if (!burst && !plus) skip = g_kb_test_play < 0 && lm3_in_cutscene();
+    if (!burst && !plus) play = g_kb_test_play >= 0 ? g_kb_test_play : lm3_in_control();
+    int a = key_for(id, 0, 0);
+    if (!a) use = 0; else if (!held) use = g_kb_test_play < 0 && lm3_can_use();
+    held = a;
+    if (use) buttons = (buttons & ~(1ull << BTN_A)) | 1ull << BTN_X;
+    if (burst) buttons |= play ? 1ull << BTN_ZL | 1ull << BTN_ZR : 1ull << BTN_A;
+    if (skip && (burst || plus)) buttons = (buttons & ~(1ull << BTN_B | 1ull << BTN_PLUS)) | 1ull << BTN_MINUS;
+    else if (plus) buttons = play ? (buttons & ~(1ull << BTN_B)) | 1ull << BTN_PLUS : (buttons & ~(1ull << BTN_PLUS)) | 1ull << BTN_B;
+    return buttons;
+}
 static void fill_pad(uint64_t out, uint32_t id, int style_is_fullkey) {
     memset((void *)(uintptr_t)out, 0, 0x28);
     wr64(out, (uint64_t)InterlockedIncrement64(&g_sampling));
@@ -588,6 +609,7 @@ static void fill_pad(uint64_t out, uint32_t id, int style_is_fullkey) {
     if (!(g_x_synth == 1 && id == 0) && !(g_x_synth == 2 && id == 1) &&
         ((int)id == g_keyboard_player || (id == 0 && scripted_run()))) {    /* keyboard, and the test scripts on player 1 */
         for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) if (key_for(id, map[i].vk, map[i].bit)) buttons |= 1ull << map[i].bit;
+        if (sdl_on() && (int)id == g_keyboard_player) buttons = kb_by_place(id, buttons);
         lx = (key_for(id, VK_RIGHT, 18) - key_for(id, VK_LEFT, 16)) * STICK_MAX;
         ly = (key_for(id, VK_UP, 17) - key_for(id, VK_DOWN, 19)) * STICK_MAX;
         if (sdl_on()) { rx = (key_for(id, 0, 22) - key_for(id, 0, 20)) * STICK_MAX; ry = (key_for(id, 0, 21) - key_for(id, 0, 23)) * STICK_MAX; }

@@ -14,7 +14,7 @@ inline constexpr const char* NAME = "lm3"; // the folder under games/
 inline const std::vector<std::string> RUNTIME_SOURCES = {"lm3_imports.c", "prompts.c", "debug_menu.c", "presence.c"};
 
 // data the game library exports to the runtime besides the tables every game has (../runtime/game_shim_eh.c)
-inline const std::vector<std::string> EXPORTS = {"game_fsr_w", "game_fsr_h",  "game_fsr_phases", "game_mv_pairs", "game_rs_sx",
+inline const std::vector<std::string> EXPORTS = {"game_fsr_w", "game_fsr_h",  "game_fsr_phases", "game_mv_pairs", "game_rs_sx", "game_speed",
                                                  "game_rs_sy", "game_cam_ring", "game_cam_seq",  "game_hide_hud", "game_hud_obj", "game_aim"};
 
 // ---- the one version this port handles

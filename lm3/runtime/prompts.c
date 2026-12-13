@@ -485,7 +485,7 @@ static void paint_icons(int family, int by_letter, const uint8_t *rb, int all) {
             tex_deswizzle_level(L, 0, l->orig, lin);
             tex_decode_rgba8(L->format, lin, w, h, was);
             memcpy(rgba, was, n);
-            for (const Icon *ic = l->first; ic < ICONS + ICON_N && ic->hash == l->first->hash; ic++) if (symbol(s, ic->g, family, by_letter, rb))
+            for (const Icon *ic = l->first; ic < ICONS + ICON_N && ic->hash == l->first->hash; ic++) if (symbol(s, family == 4 && ic->g == G_X ? G_A : ic->g, family, by_letter, rb))      /* X as a picture is "use this": with the keyboard that is A's key (nnhid.c kb_by_place) */
                 stamp(rgba, was, w, h, ic, s, box);
             int x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3], bw = tex_format(L->format)->bw, bh = tex_format(L->format)->bh;
             for (int lv = 0; x1 > x0 && lv < L->levels; lv++) {      /* the blocks under the letters, at every level; rgba halves in place */

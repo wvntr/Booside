@@ -5,6 +5,7 @@
 #include "plat.h"
 #include "runtime.h"
 #include "hostrt.h"
+#include "console.h"
 
 #define FILE_OFF 0x1000ULL
 #include "sdklift.h"               /* [Recomps#1] SDK_BASE / SDK_IMAGE_SIZE for the dispatch range below */
@@ -651,6 +652,7 @@ static void install_crash_handler(void) {
 static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
     EXCEPTION_RECORD *er = ep->ExceptionRecord;
     if (host_fault_hook) { char d[96]; snprintf(d, sizeof d, "exception 0x%08lx at %p", er->ExceptionCode, er->ExceptionAddress); host_fault_hook(er->ExceptionCode, d); }
+    console_log('E', "Application Crash", "Exception 0x%08lx at %p; the report is in build\\run\\booside-runtime.log", er->ExceptionCode, er->ExceptionAddress);
     printf("\nHOST EXCEPTION 0x%08lx at host address %p\n", er->ExceptionCode, er->ExceptionAddress);
     if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
         printf("  %s address 0x%llx\n", er->ExceptionInformation[0] == 1 ? "writing" : "reading",
@@ -743,7 +745,7 @@ void runtime_init(const char *elf, const char *trace_path) {
     void *imp = plat_map_fixed(IMPORT_BASE, (size_t)dyn_sym_count * IMPORT_SLOT);
     if (!imp) { fprintf(stderr, "cannot map import area\n"); exit(1); }
     FILE *f = fopen(elf, "rb");
-    if (!f) { fprintf(stderr, "cannot open %s\n", elf); exit(1); }
+    if (!f) { console_log('E', "Application Load", "Cannot open %s", elf); exit(1); }
     fseek(f, (long)FILE_OFF, SEEK_SET);
     if (fread(mem, 1, FILE_IMAGE, f) != FILE_IMAGE) { fprintf(stderr, "short read on image\n"); exit(1); }
     fclose(f);

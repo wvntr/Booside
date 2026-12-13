@@ -6,12 +6,13 @@
 #include <malloc.h>
 #include <math.h>
 #include <SDL3/SDL.h>
-#ifdef __linux__
+#ifdef __linux__ // no
 #include <sys/prctl.h>
 #endif
 #include "plat.h"
 #include "runtime.h"
 #include "hostrt.h"
+#include "console.h"
 #include "gfx_options.h"           /* [Recomps#1] graphics.ini read before the game starts (frame_rate) */
 
 #include "image_layout.h"          /* [Recomps#1] entry points of our main, by exported name */
@@ -278,7 +279,7 @@ static int b3_main(int argc, char **argv) {
         snprintf(rom, sizeof rom, "%.*s../romfs", sl ? (int)(sl - g_elf + 1) : 0, g_elf);
         if (!(e && e[0]) && GetFileAttributesA("../romfs") == INVALID_FILE_ATTRIBUTES) {
             if (GetFileAttributesA(rom) != INVALID_FILE_ATTRIBUTES) { _putenv_s("HL_ROMFS", rom); printf("romfs: %s (beside main.elf's folder; HL_ROMFS not set)\n", rom); }
-            else if (argc > 1) { fprintf(stderr, "booside-runtime: the game's files (romfs) were not found: no HL_ROMFS, no ../romfs, no %s\n", rom); return 1; }
+            else if (argc > 1) { console_log('E', "Application Load", "The game's files (romfs) were not found"); fprintf(stderr, "booside-runtime: the game's files (romfs) were not found: no HL_ROMFS, no ../romfs, no %s\n", rom); return 1; }
         }
     }
     if (argc <= 1) {    /* started by hand with no path (issues #17, #20): say how it is started instead of "cannot open main.elf" */
@@ -293,7 +294,7 @@ static int b3_main(int argc, char **argv) {
     }
 #ifdef __linux__
     prctl(PR_SET_NAME, "Booside");          /* [witchtime] process name (B2recomp's is also game_native); threads made later inherit it */
-#endif
+#endif // oh my god what is this code help me
     SDL_SetAppMetadata("Booside", NULL, "hotelluigi");   /* [witchtime] window / audio stream / taskbar name; app id hotelluigi */
     {   /* pad tools and their self-test (nnpad_sdl.c): no game is started */
         int nnhid_pad_selftest(void), nnpad_tool(int, char **);
@@ -306,6 +307,7 @@ static int b3_main(int argc, char **argv) {
     /* track V: `--prepare-shaders [folder]` translates every stage of the shader containers in the folder (default
      * ..\cache\vk_containers, filled by tools_vk/bnsh_extract.py) into ..\cache\vk; no game, no window, no GPU (nvn_vk_m4.c) */
     if (argc > 1 && !strcmp(argv[1], "--prepare-shaders")) { int nvn_vk_prepare_shaders(const char *); return nvn_vk_prepare_shaders(argc > 2 ? argv[2] : NULL); }
+    console_open();
     gfx_options();      /* [Recomps#1] read graphics.ini before the game starts: frame_rate sets the lifted code's switches (gfx_options.c) */
     /* data symbols the game imports from the SDK module get their real values (see gen_sdkdata.py) */
     for (int i = 0; i < sdk_data_count; i++) {
