@@ -13,14 +13,13 @@ permissions:
 
 env:
   # left out of the player's folder (the source code is in the release's own archive)
-  TRIM: .github .gitattributes .gitignore scripts dump2native launcher/src launcher/CMakeLists.txt launcher/win32
+  TRIM: .github .gitattributes .gitignore scripts dump2native menu
   SDL_TAG: release-3.4.18
   FFMPEG_TAG: n7.1.5
   GLSLANG_TAG: 16.6.0
   LLVM_VERSION: 23.1.4
   LLVM_MINGW_TAG: '20260922'
   VULKAN_HEADERS_TAG: vulkan-sdk-1.4.341.0
-  FREETYPE_TAG: VER-2-13-3
   LIBUSB_VERSION: 1.0.30
 
 jobs:
@@ -155,40 +154,17 @@ jobs:
           cmake --install "$RUNNER_TEMP/glslang-build"
           cp "$RUNNER_TEMP/glslang-src/LICENSE.txt" "$RUNNER_TEMP/glslang/"
 
-      # FreeType for the launcher's text (RmlUi), static, nothing optional
-      - name: FreeType cache
-        id: freetype
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/freetype
-          key: freetype-${{ env.FREETYPE_TAG }}-llvm-mingw-${{ env.LLVM_MINGW_TAG }}-1
-      - name: FreeType
-        if: steps.freetype.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 --branch "$FREETYPE_TAG" https://github.com/freetype/freetype.git "$RUNNER_TEMP/freetype-src"
-          cmake -S "$RUNNER_TEMP/freetype-src" -B "$RUNNER_TEMP/freetype-build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/mingw.cmake" \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/freetype" -DBUILD_SHARED_LIBS=OFF \
-            -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
-          cmake --build "$RUNNER_TEMP/freetype-build"
-          cmake --install "$RUNNER_TEMP/freetype-build"
-          cp "$RUNNER_TEMP/freetype-src/LICENSE.TXT" "$RUNNER_TEMP/freetype-src/docs/FTL.TXT" "$RUNNER_TEMP/freetype/"
-
-      - name: Launcher
-        run: |
-          cmake -S launcher -B build/launcher -G Ninja -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/mingw.cmake" -DCMAKE_BUILD_TYPE=Release \
-            -DSDL3_DIR="$RUNNER_TEMP/sdl3/lib/cmake/SDL3" -DFREETYPE_LIBRARY="$RUNNER_TEMP/freetype/lib/libfreetype.a" \
-            -DFREETYPE_INCLUDE_DIRS="$RUNNER_TEMP/freetype/include/freetype2" -DHL_VERSION="${{ steps.version.outputs.version }}"
-          cmake --build build/launcher
-          ls -la build/booside.exe booside.exe
-
-      # dump2native twice: for this runner (it builds the runtime below) and for Windows (what players run)
+      # dump2native twice: for this runner (it builds the runtime below) and for Windows (what players run, with the menu,
+      # booside.exe, at the top of the repository)
       - name: dump2native
         run: |
           cmake -S dump2native -B dump2native/build-cpp -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build dump2native/build-cpp
-          cmake -S dump2native -B dump2native/build-cpp-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows \
-            -DCMAKE_C_COMPILER=x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++ -DCMAKE_EXE_LINKER_FLAGS=-static
+          cmake -S dump2native -B dump2native/build-cpp-win -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/mingw.cmake" -DCMAKE_EXE_LINKER_FLAGS=-static \
+            -DHL_VERSION="${{ steps.version.outputs.version }}"
           cmake --build dump2native/build-cpp-win
+          ls -la booside.exe
 
       # FFmpeg for the movies, shared and LGPL, nothing found on the runner (--disable-autodetect), so
       # its decoders are the software ones (nasm: their assembly) and the DLLs need only Windows
@@ -235,9 +211,9 @@ jobs:
           git archive HEAD | tar -x -C "$p"
           (cd "$p" && rm -rf $TRIM)
           cp booside.exe "$p/"
-          cp build/booside.exe "$RUNNER_TEMP/sdl3/bin/SDL3.dll" "$RUNNER_TEMP/libusb/bin/libusb-1.0.dll" "$p/build/"
+          cp "$RUNNER_TEMP/sdl3/bin/SDL3.dll" "$RUNNER_TEMP/libusb/bin/libusb-1.0.dll" "$p/build/"
           cp dump2native/build-cpp-win/dump2native.exe "$p/build/"
-          llvm-strip "$p/build/booside.exe" "$p/build/SDL3.dll" "$p/build/libusb-1.0.dll" "$p/booside.exe"
+          llvm-strip "$p/build/SDL3.dll" "$p/build/libusb-1.0.dll" "$p/booside.exe"
           cp -a prebuilt "$p/prebuilt"
           cp -a "$RUNNER_TEMP/llvm-win" "$p/deps/llvm"
           cp "$RUNNER_TEMP/sdl3/LICENSE.txt" "$p/licenses/SDL3.txt"
@@ -245,8 +221,7 @@ jobs:
           cp "$RUNNER_TEMP/glslang/LICENSE.txt" "$p/licenses/glslang.txt"
           cp "$RUNNER_TEMP/ffmpeg/COPYING.LGPLv2.1" "$p/licenses/FFmpeg-LGPL-2.1.txt"
           cp "$RUNNER_TEMP/llvm-win/LICENSE.TXT" "$p/licenses/LLVM.txt"
-          cp "$RUNNER_TEMP/freetype/FTL.TXT" "$p/licenses/FreeType-FTL.txt"
-          cp build/launcher/_deps/rmlui-src/LICENSE.txt "$p/licenses/RmlUi.txt"
+          cp runtime/third_party/imgui/LICENSE.txt "$p/licenses/DearImGui.txt"
           cp "$RUNNER_TEMP/llvm-mingw/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" "$p/licenses/MinGW-w64-runtime.txt"
           (cd dist && zip -q -r -9 "$name.zip" "$name")
           ls -la dist

@@ -62,11 +62,10 @@ static struct {
 static struct { VkStructureType sType; void *pNext; VkBool32 f[62]; } g_xess_feat[6];
 
 static void xess_off(const char *why, int r) {
-    if (XS.ok >= 0) { if (r) printf("nvn_vk_xess: XeSS is off, FSR 3.1 takes its place: %s (XeSS result %d)\n", why, r); else printf("nvn_vk_xess: XeSS is off, FSR 3.1 takes its place: %s\n", why); }
     XS.ok = -1;
 }
 static int xess_file(const wchar_t *dir) { wchar_t p[MAX_PATH + 16]; _snwprintf(p, MAX_PATH + 16, L"%ls\\libxess.dll", dir); p[MAX_PATH + 15] = 0; return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
-static int xess_find(void) {                       /* the player's libxess.dll: beside the launcher (the folder above), else beside this program */
+static int xess_find(void) {                       /* the player's libxess.dll: beside booside.exe (the folder above), else beside this program */
     wchar_t exe[MAX_PATH], up[MAX_PATH];
     if (XS.dir[0]) return 1;
     DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
@@ -83,10 +82,10 @@ static int xess_find(void) {                       /* the player's libxess.dll: 
 static const char *xess_load(void) {               /* libxess.dll and its functions; NULL when loaded, else why not */
     wchar_t p[MAX_PATH + 16];
     if (XS.lib) return XS.exec ? NULL : "libxess.dll lacks a function of XeSS's Vulkan interface";
-    if (!xess_find()) return "no libxess.dll beside booside.exe (Get XeSS in the launcher's Upscaling settings, or copy bin/libxess.dll of Intel's XeSS SDK, or one from a game that has XeSS, there; then start again)";
+    if (!xess_find()) return "no libxess.dll beside booside.exe (Get XeSS in booside.exe's Extras tab, or copy bin/libxess.dll of Intel's XeSS SDK, or one from a game that has XeSS, there; then start again)";
     _snwprintf(p, MAX_PATH + 16, L"%ls\\libxess.dll", XS.dir); p[MAX_PATH + 15] = 0;
     XS.lib = LoadLibraryExW(p, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-    if (!XS.lib) { printf("nvn_vk_xess: LoadLibrary of libxess.dll: error %lu\n", (unsigned long)GetLastError()); return "libxess.dll did not load"; }
+    if (!XS.lib) { return "libxess.dll did not load"; }
 #define XSYM(f, name) *(FARPROC *)&XS.f = GetProcAddress(XS.lib, name)
     XSYM(dev_exts, "xessVKGetRequiredDeviceExtensions"); XSYM(dev_feats, "xessVKGetRequiredDeviceFeatures"); XSYM(create, "xessVKCreateContext");
     XSYM(build, "xessVKBuildPipelines"); XSYM(init, "xessVKInit"); XSYM(destroy, "xessDestroyContext"); XSYM(vel_scale, "xessSetVelocityScale");
@@ -106,7 +105,7 @@ static int xess_chain_has(VkStructureType t) {
 /* nvn_vk_draw.c vkd_device_info, before the features are read: the extensions and feature structures XeSS asks for, only
  * with the player's libxess.dll in place (nobody else's device changes). Returns the end of the feature chain. */
 static void **xess_device_exts(const VkExtensionProperties *dext, uint32_t ndext, void **tail) {
-    uint32_t n = 0, added = 0, nf = 0; const char *const *names = NULL; void *chain = NULL;
+    uint32_t n = 0, nf = 0; const char *const *names = NULL; void *chain = NULL;
     if (!xess_find()) return tail;
     { const char *why = xess_load(); if (why) { xess_off(why, 0); return tail; } }
     int r = XS.dev_exts(V.instance, V.gpu, &n, &names);
@@ -115,9 +114,9 @@ static void **xess_device_exts(const VkExtensionProperties *dext, uint32_t ndext
         int have = 0;
         for (uint32_t k = 0; k < D.next; k++) if (!strcmp(D.exts[k], names[i])) have = 1;
         if (have) continue;
-        if (!has_name(dext, ndext, names[i])) { printf("nvn_vk_xess: the driver lacks %s, which XeSS asks for\n", names[i]); xess_off("the driver lacks an extension XeSS needs", 0); return tail; }
+        if (!has_name(dext, ndext, names[i])) { xess_off("the driver lacks an extension XeSS needs", 0); return tail; }
         if (D.next >= sizeof D.exts / sizeof D.exts[0]) { xess_off("no room for XeSS's extensions", 0); return tail; }
-        D.exts[D.next++] = names[i]; added++;
+        D.exts[D.next++] = names[i];
     }
     /* XeSS's own list of feature structures (it makes one when given none): the ones beyond ours get a structure each */
     r = XS.dev_feats(V.instance, V.gpu, &chain);
@@ -129,17 +128,14 @@ static void **xess_device_exts(const VkExtensionProperties *dext, uint32_t ndext
         g_xess_feat[nf].sType = t; *tail = &g_xess_feat[nf]; tail = &g_xess_feat[nf].pNext; nf++;
     }
     XS.ext = 1;
-    printf("nvn_vk_xess: libxess.dll %u.%u.%u found in %ls: the device is made with %u more extension(s) and %u more feature structure(s) for XeSS\n",
-           XS.ver.major, XS.ver.minor, XS.ver.patch, XS.dir, added, nf);
     return tail;
 }
-static void xess_msg(const char *m, int level) { if (level >= 2 && XS.msgs++ < 32) printf("nvn_vk_xess: Intel's %s: %s\n", level >= 3 ? "error" : "warning", m); }
+static void xess_msg(const char *m, int level) { if (level >= 2 && XS.msgs++ < 32) {} }
 static int xess_setup(void) {                      /* render thread, once */
     if (XS.ok < 0) return 0;
     { const char *why = xess_load(); if (why) { xess_off(why, 0); return 0; } }
     if (!XS.ext) { xess_off("the device was made before libxess.dll was found", 0); return 0; }
     XS.ok = 1;
-    printf("nvn_vk_xess: XeSS %u.%u.%u ready (the player's libxess.dll in %ls)\n", XS.ver.major, XS.ver.minor, XS.ver.patch, XS.dir);
     return 1;
 }
 static void xess_retire(void) {                    /* the context in use goes to the list of the replaced */
@@ -179,13 +175,12 @@ static int xess_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
         int r = XS.create(V.instance, V.gpu, V.device, &x);
         if (r != XS_OK || !x) { xess_off("the XeSS context was not created (XeSS takes no such GPU or driver)", r); return 0; }
         if (XS.log) XS.log(x, 2, xess_msg);
-        if (XS.driver_ok && XS.driver_ok(x) != XS_OK && !XS.made) printf("nvn_vk_xess: Intel says this graphics driver is older than XeSS wants: update it for the best XeSS\n");
+        if (XS.driver_ok && XS.driver_ok(x) != XS_OK && !XS.made) {}
         r = XS.build(x, VK_NULL_HANDLE, XS.status == NULL, (uint32_t)flags);
         if (r != XS_OK) { XS.destroy(x); xess_off("XeSS's pipelines were not built", r); return 0; }
         XS.cur.h = x; XS.uw = uw; XS.uh = uh; XS.mode = g_rs_mode; XS.flags = flags; XS.vw = XS.vh = 0; XS.ready = 0;
     }
     if (!XS.ready) {
-        LONG64 t1 = tk();
         int r = XS.status ? XS.status(XS.cur.h) : XS_OK;
         if (r == XS_IN_PROGRESS) return 0;         /* FSR 3.1 this frame */
         if (r == XS_OK) {
@@ -197,9 +192,6 @@ static int xess_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
         Xs2d o = {(uint32_t)uw, (uint32_t)uh}, best = {0, 0}, lo = {0, 0}, hi = {0, 0};
         if (XS.optimal) XS.optimal(XS.cur.h, &o, q, &best, &lo, &hi);
         XS.ready = 1; reset = 1;
-        printf("nvn_vk_xess: context %lld ready: to %dx%d, quality %d, %s colour; XeSS's input %ux%u (from %ux%u to %ux%u), ours %dx%d; %.0f ms after it was made (initialising %.1f ms)\n",
-               (long long)++XS.made, uw, uh, q, hdr ? "HDR" : "SDR", best.x, best.y, lo.x, lo.y, hi.x, hi.y, w, h,
-               (double)(tk() - XS.t0) * 1000.0 / (double)fq.QuadPart, (double)(tk() - t1) * 1000.0 / (double)fq.QuadPart);
     }
     if (XS.vw != w || XS.vh != h) {                /* ours are in UV, to the previous position; XeSS takes pixels of the input */
         XS.vel_scale(XS.cur.h, mvsign ? -(float)w : (float)w, mvsign ? -(float)h : (float)h);
@@ -221,7 +213,7 @@ static int xess_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
     if (r != XS_OK) { xess_off("an XeSS frame failed", r); return 0; }
     fsr_barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
-    if (XS.runs++ == 0) printf("nvn_vk_xess: first XeSS frame, %dx%d to %dx%d, jitter %.3f, %.3f px\n", w, h, uw, uh, (double)e.jitter_x, (double)e.jitter_y);
+    if (XS.runs++ == 0) {}
     return 1;
 }
 static void xess_present(void) {                   /* fsr_present: replaced contexts whose frames are done; the one in use when XeSS was turned off */
@@ -239,7 +231,6 @@ static void xess_shutdown(void) {                  /* fsr_shutdown: the GPU is i
 static void **xess_device_exts(const VkExtensionProperties *dext, uint32_t ndext, void **tail) { (void)dext; (void)ndext; return tail; }
 static int xess_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset) {
     static int said; (void)vc; (void)vd; (void)w; (void)h; (void)uw; (void)uh; (void)reset;
-    if (!said++) printf("nvn_vk_xess: XeSS is off, FSR 3.1 takes its place: this build has XeSS on Windows only\n");
     return 0;
 }
 static void xess_present(void) {}

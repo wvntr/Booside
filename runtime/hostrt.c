@@ -37,7 +37,7 @@ static _Thread_local char *t_rpt;
 static _Thread_local int t_rpt_len, t_rpt_depth;
 static void rpt_write(void) { if (t_rpt_len) { fwrite(t_rpt, 1, (size_t)t_rpt_len, stdout); t_rpt_len = 0; } }
 void rpt_begin(void) { t_rpt_depth++; }
-void rpt_end(void) { if (t_rpt_depth > 0 && --t_rpt_depth == 0) { rpt_write(); fflush(stdout); } }
+void rpt_end(void) { if (t_rpt_depth > 0 && --t_rpt_depth == 0) { rpt_write(); } }
 int rpt_printf(const char *fmt, ...) {
     va_list ap;
     int n;
@@ -148,9 +148,6 @@ void print_hostfn_summary(FILE *out) {
 /* Called on every failed exclusive store; reports a loop that never succeeds. */
 void stx_diag(Ctx *c, uint64_t a, uint64_t expected, uint64_t seen, uint64_t v, int bits) {
     if (++c->ex_fail == 1000 || c->ex_fail == 100000) {
-        printf("STXR failing %llu times in f_%llx: addr=%llx expected=%llx seen=%llx new=%llx (%s%d)\n",
-               (unsigned long long)c->ex_fail, (unsigned long long)c->fn, (unsigned long long)a, (unsigned long long)expected,
-               (unsigned long long)seen, (unsigned long long)v, bits < 0 ? "monitor lost, " : "", bits < 0 ? -bits : bits);
         trace_printf("STXR failing %llu times in f_%llx: addr=%llx expected=%llx seen=%llx new=%llx\n",
                      (unsigned long long)c->ex_fail, (unsigned long long)c->fn, (unsigned long long)a, (unsigned long long)expected,
                      (unsigned long long)seen, (unsigned long long)v);
@@ -180,8 +177,6 @@ static void icall_record(Ctx *c, uint64_t addr) {
         else g_poke_fn = 0;
     }
     if (g_poke_fn && addr == g_poke_fn && rd8(c->x[0] + g_poke_off) != (uint8_t)g_poke_val) {
-        printf("[poke] f_%llx: byte at x0+0x%llx (%llx) %02x -> %02x\n", g_poke_fn, g_poke_off, (unsigned long long)(c->x[0] + g_poke_off),
-               rd8(c->x[0] + g_poke_off), g_poke_val);
         wr8(c->x[0] + g_poke_off, (uint8_t)g_poke_val);
     }
     if (g_icall_mode != 1) return;
@@ -217,17 +212,12 @@ void icall_dump(FILE *out, uint64_t main_ctx) {
 /* [Recomps#1] A call through a pointer to something that is not a function: show every register that points at readable
  * memory, its first words, and what ITS first word points to (an object and its method table). */
 static void bad_icall(Ctx *c, uint64_t addr) {
-    printf("\nbad indirect call to 0x%llx from f_%llx (lr %llx)\n", (unsigned long long)addr, (unsigned long long)c->fn, (unsigned long long)c->x[30]);
     for (int r = 0; r < 31; r++) {
         uint64_t v = c->x[r];
         if (v < 0x10000 || IsBadReadPtr((void *)(uintptr_t)v, 0x40)) continue;
         uint64_t w0 = rd64(v);
-        printf("  x%-2d %llx -> %016llx %016llx %016llx %016llx", r, (unsigned long long)v, (unsigned long long)w0,
-               (unsigned long long)rd64(v + 8), (unsigned long long)rd64(v + 16), (unsigned long long)rd64(v + 24));
         if (w0 >= 0x10000 && !IsBadReadPtr((void *)(uintptr_t)w0, 0x28))
-            printf("\n        [x%d] -> %016llx %016llx %016llx %016llx %016llx", r, (unsigned long long)rd64(w0), (unsigned long long)rd64(w0 + 8),
-                   (unsigned long long)rd64(w0 + 16), (unsigned long long)rd64(w0 + 24), (unsigned long long)rd64(w0 + 32));
-        printf("\n");
+            {}
     }
     guest_trap("indirect call to an address that is not a known function", addr);
 }
@@ -280,11 +270,8 @@ void call_guest(Ctx *c, uint64_t addr) {
 static void dump_guest_registers(void) {
     Ctx *c = t_cur_ctx;
     if (!c) return;
-    printf("last guest function entered: f_%llx\n", (unsigned long long)c->fn);
-    printf("guest registers:\n");
     for (int i = 0; i < 31; i++)
-        printf("  x%-2d %016llx%s", i, (unsigned long long)c->x[i], i % 3 == 2 ? "\n" : "");
-    printf("  sp  %016llx\n", (unsigned long long)c->x[31]);
+        {}
 }
 
 /* ---------------------------------------------------------------- imports */
@@ -365,15 +352,14 @@ void host_import(Ctx *c, int sym) {
         const char *e = getenv("HL_IMPORT_WATCH");
         int w = -1;
         if (e && e[0]) for (int i = 0; i < (int)dyn_sym_count; i++) if (strstr(dyn_syms[i].name, e)) { w = i; break; }
-        if (w >= 0) printf("import_watch: watching \"%s\"\n", dyn_syms[w].name);
         g_watch_sym = w;
     }
     if (sym != g_watch_sym) { host_import_real(c, sym); return; }
     extern long long nvn_front_frame_next(void);
-    static long long cur_frame, n, tks, max_tk, n_all; static char max_txt[72]; static uint64_t max_ra, ras[64]; static int nras; static uint64_t max_x1;
+    static long long cur_frame, n, tks, max_tk; static char max_txt[72]; static uint64_t ras[64]; static int nras;
     static volatile LONG lock;
     LARGE_INTEGER q0, q1, fq;
-    uint64_t ra = c->x[30], x1 = c->x[1], x2 = c->x[2];
+    uint64_t ra = c->x[30], x2 = c->x[2];
     char txt[72]; txt[0] = 0;
     {   MEMORY_BASIC_INFORMATION mi;               /* the third argument as text, when it is one (read BEFORE the call: the registers change) */
         if (x2 > 0x10000 && VirtualQuery((const void *)(uintptr_t)x2, &mi, sizeof mi) && mi.State == MEM_COMMIT && !(mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && (uint64_t)(uintptr_t)mi.BaseAddress + mi.RegionSize > x2 + 80) {
@@ -388,12 +374,10 @@ void host_import(Ctx *c, int sym) {
     long long d = q1.QuadPart - q0.QuadPart, fr = nvn_front_frame_next();
     while (InterlockedExchange(&lock, 1)) YieldProcessor();
     if (fr != cur_frame) {
-        if (tks * 500 > fq.QuadPart) printf("import_watch: frame %lld: %lld calls, %.2f ms; slowest %.3f ms (argument 1 = %llu, argument 2 as text \"%s\", called from %llx); %d%s different return addresses, the first: %llx %llx %llx %llx; %lld calls since the start\n", cur_frame, n, (double)tks * 1000.0 / (double)fq.QuadPart,
-                                             (double)max_tk * 1000.0 / (double)fq.QuadPart, (unsigned long long)max_x1, max_txt, (unsigned long long)max_ra, nras, nras == 64 ? "+" : "", (unsigned long long)ras[0], (unsigned long long)ras[1], (unsigned long long)ras[2], (unsigned long long)ras[3], n_all);
         cur_frame = fr; n = tks = max_tk = 0; nras = 0; memset(ras, 0, sizeof ras);
     }
-    n++; n_all++; tks += d;
-    if (d > max_tk) { max_tk = d; max_ra = ra; max_x1 = x1; memcpy(max_txt, txt, sizeof max_txt); }
+    n++; tks += d;
+    if (d > max_tk) { max_tk = d; memcpy(max_txt, txt, sizeof max_txt); }
     { int k = 0; for (; k < nras; k++) if (ras[k] == ra) break; if (k == nras && nras < 64) ras[nras++] = ra; }
     InterlockedExchange(&lock, 0);
 }
@@ -431,7 +415,6 @@ static void host_import_real(Ctx *c, int sym) {
         /* No handler: the symbol belongs to a module that is not loaded (the script modules bind theirs at nn::ro::LoadModule)
          * or was never implemented. The console would fault on the unresolved address; a silent 0 is a fake answer. */
         if (n == 1) {
-            printf("import \"%s\" was called without a handler (caller 0x%llx)\n", dyn_syms[sym].name, (unsigned long long)c->x[30] - 4);
             trace_printf("import \"%s\" called without a handler\n", dyn_syms[sym].name);
         }
         if (audit_strict_on()) guest_trap("call to an import that has no handler (HL_STRICT)", c->x[30] - 4);
@@ -506,26 +489,22 @@ static void trap_stack(void) {
     uint64_t last = 0;
     for (int i = 2; i < n; i++) {
         uint64_t g = guest_function_of((uint64_t)(uintptr_t)pcs[i]);
-        if (g && g != last) printf("  f_%llx\n", (unsigned long long)g); else if (!g && i < 12) printf("  host %p\n", pcs[i]);
         if (g) last = g;
     }
 #endif
 }
 void guest_trap(const char *what, uint64_t addr) {
-    printf("\nGUEST TRAP: %s (0x%llx)\n", what, (unsigned long long)addr);
     trace_printf("GUEST TRAP: %s (0x%llx)\n", what, (unsigned long long)addr);
     RaiseException(0xE0000001, 0, 0, NULL);
     report_and_exit(2);
 }
 void guest_unimpl(uint64_t pc, uint32_t insn, const char *what) {
-    printf("\nUNTRANSLATED INSTRUCTION at 0x%llx: %08x (%s)\n", (unsigned long long)pc, insn, what);
     trace_printf("UNTRANSLATED INSTRUCTION at 0x%llx: %08x (%s)\n", (unsigned long long)pc, insn, what);
     trap_stack();
     RaiseException(0xE0000002, 0, 0, NULL);
     report_and_exit(3);
 }
 void guest_svc(Ctx *c, uint32_t number) {
-    printf("\nsvc 0x%x in f_%llx, lr=%llx, x0=%llx x1=%llx\n", number, (unsigned long long)c->fn, (unsigned long long)c->x[30], (unsigned long long)c->x[0], (unsigned long long)c->x[1]);
     trap_stack();
     guest_trap("svc (direct kernel call)", number);
 }
@@ -690,7 +669,6 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep) {
 static DWORD WINAPI code_prefetch(LPVOID arg) {
     (void)arg;
     const uint8_t *lo = (const uint8_t *)(uintptr_t)g_by_host[0].fn, *hi = (const uint8_t *)(uintptr_t)g_by_host[fn_table_count - 1].fn;
-    ULONGLONG t0 = GetTickCount64();
 #ifdef _WIN32
     HMODULE m = NULL;
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)lo, &m)) {
@@ -711,7 +689,6 @@ static DWORD WINAPI code_prefetch(LPVOID arg) {
 #endif
     unsigned sum = 0;
     for (const uint8_t *p = lo; p < hi; p += 4096) sum += *(const volatile uint8_t *)p;
-    printf("code prefetch: %.0f MB of lifted code in memory %.1f s after the read began\n", (double)(hi - lo) / 1048576.0, (double)(GetTickCount64() - t0) / 1000.0);
     return sum;
 }
 
@@ -727,10 +704,7 @@ void runtime_init(const char *elf, const char *trace_path) {
     {   const char *e = getenv("HL_IMPORT_COUNTS"), *a = getenv("HL_AUDIT_COUNTS");
         g_import_count_all = (e && e[0] && e[0] != '0') || (a && a[0]); }
     {   /* sanity: host code addresses must be strictly increasing after the sort */
-        int bad = 0;
-        for (int i = 1; i < fn_table_count; i++) if ((uintptr_t)g_by_host[i].fn <= (uintptr_t)g_by_host[i - 1].fn) bad++;
-        printf("host address table: %d entries, %d out of order, span %p..%p\n", fn_table_count, bad,
-               (void *)g_by_host[0].fn, (void *)g_by_host[fn_table_count - 1].fn);
+        for (int i = 1; i < fn_table_count; i++) if ((uintptr_t)g_by_host[i].fn <= (uintptr_t)g_by_host[i - 1].fn) {}
     }
     g_trace = fopen(trace_path, "w");
 #ifdef _WIN32
@@ -750,7 +724,6 @@ void runtime_init(const char *elf, const char *trace_path) {
     if (fread(mem, 1, FILE_IMAGE, f) != FILE_IMAGE) { fprintf(stderr, "short read on image\n"); exit(1); }
     fclose(f);
 
-    unsigned long long rel = 0, sym_int = 0, sym_ext = 0, sym_weak = 0, other = 0;
     const uint64_t tables[2][2] = {{RELA, RELASZ}, {JMPREL, PLTRELSZ}};
     for (int t = 0; t < 2; t++) {
         for (uint64_t i = 0; i < tables[t][1] / 24; i++) {
@@ -758,29 +731,25 @@ void runtime_init(const char *elf, const char *trace_path) {
             uint64_t off = rd64(e), info = rd64(e + 8);
             int64_t addend = (int64_t)rd64(e + 16);
             uint32_t type = (uint32_t)info, sym = (uint32_t)(info >> 32);
-            if (type == 0x403) { wr64(GUEST_BASE + off, GUEST_BASE + (uint64_t)addend); rel++; }
+            if (type == 0x403) { wr64(GUEST_BASE + off, GUEST_BASE + (uint64_t)addend); }
             else if (type == 0x101 || type == 0x401 || type == 0x402) {
                 uint64_t s;
-                if (dyn_syms[sym].defined) { s = GUEST_BASE + dyn_syms[sym].value; sym_int++; }
+                if (dyn_syms[sym].defined) { s = GUEST_BASE + dyn_syms[sym].value; }
                 /* An undefined WEAK symbol is null unless a module defines it. main has 14 (__rel_dyn/plt_start/end, nu::VirtualAllocHook,
                  * nu::VirtualFreeHook, 8 glslc*; .dynsym of main at 0x4197610) and neither sdk nor subsdk0 exports any of them
                  * (dynsym of both read 2026-10-08): the game's `if (hook)` tests are false, as on the console. */
-                else if ((rd8(GUEST_BASE + MAIN_SYMTAB + (uint64_t)sym * 24 + 4) >> 4) == 2 && !(g_import_addr && g_import_addr[sym])) { s = 0; sym_weak++; }
-                else { s = g_import_addr && g_import_addr[sym] ? g_import_addr[sym] : IMPORT_BASE + (uint64_t)sym * IMPORT_SLOT; sym_ext++; }
+                else if ((rd8(GUEST_BASE + MAIN_SYMTAB + (uint64_t)sym * 24 + 4) >> 4) == 2 && !(g_import_addr && g_import_addr[sym])) { s = 0; }
+                else { s = g_import_addr && g_import_addr[sym] ? g_import_addr[sym] : IMPORT_BASE + (uint64_t)sym * IMPORT_SLOT; }
                 wr64(GUEST_BASE + off, s + (type == 0x101 ? (uint64_t)addend : 0));
-            } else other++;
+            }
         }
     }
-    printf("image mapped at 0x%llx: %llu relative relocations, %llu to own symbols, %llu to imported symbols, %llu to undefined weak symbols (null), %llu unhandled\n",
-           GUEST_BASE, rel, sym_int, sym_ext, sym_weak, other);
-    printf("lifted functions: %d   dynamic symbols: %d\n", fn_table_count, dyn_sym_count);
     /* close5: page protection as the loader sets it on the console: the text and read-only data segments (program headers of
      * main.elf: R-X 0x0..0x39c7e90, R-- 0x39c8000..0x4f15f60; the data segment starts at 0x4f16000) become read-only once the
      * relocations are applied (all of them land in the data segment: the image would not load on the console otherwise), so a
      * wild write into code or constants faults instead of corrupting silently. HL_NO_PROTECT=1 leaves the old mapping. */
     if (!getenv("HL_NO_PROTECT")) {
         if (!plat_protect((void *)GUEST_BASE, GUEST_RO_END, PLAT_RO)) { fprintf(stderr, "cannot protect the image's text and read-only data\n"); exit(1); }
-        printf("image protection: 0x%llx..0x%llx read-only (text, read-only data), data and bss read-write\n", GUEST_BASE, GUEST_BASE + GUEST_RO_END);
     }
     {   const char *e = getenv("HL_CODE_PREFETCH");      /* after the image read: on a hard disk the two would take turns */
         HANDLE t = fn_table_count && !(e && !atoi(e)) ? CreateThread(NULL, 0, code_prefetch, NULL, 0, NULL) : NULL;
@@ -877,7 +846,6 @@ static int audit_path_hostfn(const char *name) { return audit_mode() >= 3 && aud
 static volatile LONG g_audit_path_hits;
 static void audit_path_hit(const char *list, const char *name, uint64_t from) {
     InterlockedIncrement(&g_audit_path_hits);
-    printf("STRICT(path): %s \"%s\" was called (from 0x%llx) and its audit row is open (plan\\fake_audit.csv)\n", list, name, (unsigned long long)from);
     trace_printf("STRICT(path): %s \"%s\" called, audit row open\n", list, name);
     if (g_strict == 3) { printf("STRICT(path): stopping (HL_STRICT=pathreport lists the calls without stopping)\n"); fflush(stdout); report_and_exit(5); }
 }
@@ -895,7 +863,6 @@ static void audit_hostfn(const char *name, ImportFn fn) {
     kind = audit_trivial(fn, &x0, &sets);
     if (!kind || audit_listed(name)) return;
     audit_describe(what, sizeof what, kind, x0, sets);
-    printf("STRICT: run-time host function \"%s\" is bound to a do-nothing handler (%s) that the audit does not white-list\n", name, what);
     trace_printf("STRICT: run-time host function \"%s\": %s\n", name, what);
     g_audit_hostfn_bad++;
     if (g_strict == 1 && g_audit_started) { printf("STRICT: stopping (HL_STRICT=report lists everything without stopping)\n"); fflush(stdout); ExitProcess(5); }
@@ -904,7 +871,7 @@ static void audit_hostfn(const char *name, ImportFn fn) {
 static void audit_write(const char *path, int with_counts) {
     FILE *f = fopen(path, "w");
     uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
-    if (!f) { printf("audit: cannot write %s\n", path); return; }
+    if (!f) { return; }
     fprintf(f, "# list\tname\tcalls\thandler_rva\tkind\tx0\tdata_redirect\n");
     for (int i = 0; i < dyn_sym_count; i++) {
         long long x0 = 0; int sets = 0, kind;
@@ -931,7 +898,7 @@ static void audit_exit_counts(void) {
 /* Called by boot.c after the last registration. */
 void audit_startup(void) {
     const char *dump = getenv("HL_AUDIT_DUMP");
-    int bad = 0, trivial = 0, listed = 0, unbound = 0;
+    int bad = 0;
     for (int i = 0; i < dyn_sym_count; i++) {
         long long x0; int sets, kind;
         char what[96];
@@ -939,28 +906,22 @@ void audit_startup(void) {
         if (dyn_syms[i].defined || !name[0]) continue;
         if (!g_handlers[i]) {
             if (g_import_addr && g_import_addr[i]) continue;         /* data symbol with its real value (sdkdata.c, C++ runtime tables) */
-            unbound++;
-            if (audit_listed(name)) { listed++; continue; }
+            if (audit_listed(name)) { continue; }
             bad++;
-            if (audit_mode() == 1 || audit_mode() == 2) printf("STRICT: import \"%s\" has no handler and no data (a call would return 0)\n", name);
+            if (audit_mode() == 1 || audit_mode() == 2) {}
             continue;
         }
         kind = audit_trivial(g_handlers[i], &x0, &sets);
         if (!kind) continue;
-        trivial++;
-        if (audit_listed(name)) { listed++; continue; }
+        if (audit_listed(name)) { continue; }
         bad++;
-        if (audit_mode() == 1 || audit_mode() == 2) { audit_describe(what, sizeof what, kind, x0, sets); printf("STRICT: import \"%s\" is bound to a do-nothing handler (%s)\n", name, what); }
+        if (audit_mode() == 1 || audit_mode() == 2) { audit_describe(what, sizeof what, kind, x0, sets); }
     }
-    printf("fake audit: %d imports bound to do-nothing handlers, %d without handler or data; %d white-listed as correct by semantics, %d NOT white-listed%s\n",
-           trivial, unbound, listed, bad, audit_mode() ? "" : " (HL_STRICT=1 lists them and stops)");
     if (dump && dump[0]) { audit_write(dump, 0); fflush(stdout); ExitProcess(0); }
     if (audit_mode() >= 3) {
-        int open_n = 0;
         g_import_open = calloc((size_t)dyn_sym_count, 1);
         for (int i = 0; i < dyn_sym_count; i++)
-            if (!dyn_syms[i].defined && dyn_syms[i].name[0] && audit_open(dyn_syms[i].name)) { g_import_open[i] = 1; open_n++; }
-        printf("STRICT(path): %d imports have an open audit row; the run %s at the first one that is called\n", open_n, g_strict == 3 ? "stops" : "reports");
+            if (!dyn_syms[i].defined && dyn_syms[i].name[0] && audit_open(dyn_syms[i].name)) { g_import_open[i] = 1; }
     }
     g_audit_started = 1;
     bad += g_audit_hostfn_bad;

@@ -19,7 +19,6 @@ struct Tables {
     static uint32_t ror8(uint32_t w) { return (w >> 8) | (w << 24); }
 
     Tables() {
-        // the S-box from the multiplicative inverse in GF(2^8) and the affine map
         uint8_t p = 1, q = 1;
         do {
             p = (uint8_t)(p ^ (p << 1) ^ ((p & 0x80) ? 0x1B : 0)); // p * 3
@@ -61,14 +60,13 @@ Aes128::Aes128(const uint8_t key[16]) {
     for (int i = 4; i < 44; i++) {
         uint32_t w = ek_[i - 1];
         if (i % 4 == 0) {
-            w = (w << 8) | (w >> 24); // RotWord
+            w = (w << 8) | (w >> 24);
             w = (uint32_t)t.sbox[w >> 24] << 24 | (uint32_t)t.sbox[(w >> 16) & 255] << 16 | (uint32_t)t.sbox[(w >> 8) & 255] << 8 | t.sbox[w & 255];
             w ^= (uint32_t)rcon << 24;
             rcon = (uint8_t)((rcon << 1) ^ ((rcon & 0x80) ? 0x1B : 0));
         }
         ek_[i] = ek_[i - 4] ^ w;
     }
-    // the equivalent inverse cipher: round keys reversed, InvMixColumns on the middle ones
     for (int r = 0; r <= 10; r++)
         for (int j = 0; j < 4; j++) {
             uint32_t w = ek_[(10 - r) * 4 + j];
@@ -120,4 +118,4 @@ void Aes128::decrypt_block(uint8_t b[16]) const {
     put32(b + 12, last(s3, s2, s1, s0, k[3]));
 }
 
-} // namespace hl
+}

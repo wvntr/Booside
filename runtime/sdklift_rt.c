@@ -1,4 +1,4 @@
-/* Loader and glue for the code lifted out of the real SDK module (sdklift_gen.c, made by dump2native/src/sdklift.rs).
+/* Loader and glue for the code lifted out of the real SDK module (sdklift_gen.c, made by dump2native/src/sdklift.cpp).
  *
  * The SDK image (binaries\13.0.4\sdk.elf, the user's own dump converted with nso2elf) is mapped at
  * SDK_BASE with its three PT_LOAD segments and relocated like the game image, so the lifted functions
@@ -47,15 +47,15 @@ static int load_image(void) {
         snprintf(slash ? slash + 1 : path, 16, "sdk.elf");
     }
     FILE *f = fopen(path, "rb");
-    if (!f) { printf("sdklift: cannot open %s (set HL_SDK_ELF): lifted SDK functions are unavailable\n", path); return 0; }
+    if (!f) { return 0; }
     fseek(f, 0, SEEK_END);
     g_file_size = (size_t)ftell(f);
     fseek(f, 0, SEEK_SET);
     g_file = malloc(g_file_size);
-    if (fread(g_file, 1, g_file_size, f) != g_file_size || memcmp(g_file, "\x7f" "ELF", 4)) { fclose(f); printf("sdklift: %s is not readable as an ELF\n", path); return 0; }
+    if (fread(g_file, 1, g_file_size, f) != g_file_size || memcmp(g_file, "\x7f" "ELF", 4)) { fclose(f); return 0; }
     fclose(f);
     uint8_t *img = VirtualAlloc((void *)(uintptr_t)SDK_BASE, SDK_IMAGE_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (img != (uint8_t *)(uintptr_t)SDK_BASE) { printf("sdklift: cannot map the SDK image at %llx\n", (unsigned long long)SDK_BASE); return 0; }
+    if (img != (uint8_t *)(uintptr_t)SDK_BASE) { return 0; }
     uint64_t phoff = *(uint64_t *)(g_file + 0x20);
     int phnum = *(uint16_t *)(g_file + 0x38);
     uint64_t dynoff = 0;
@@ -151,9 +151,6 @@ void sdk_dispatch(Ctx *c, uint64_t addr) {
         if (!f) {
             uint64_t off;
             const char *n = sdk_name_of(addr, &off);
-            printf("\nsdklift: lifted SDK code (f_%llx) calls SDK address %llx (%s+0x%llx) through a pointer, and that function was not lifted.\n"
-                   "Add `addr %llx` to sdklift_roots.txt and run `dump2native setup --from tables`.\n",
-                   (unsigned long long)c->fn, (unsigned long long)(addr - SDK_BASE), n, (unsigned long long)off, (unsigned long long)(addr - SDK_BASE));
             guest_trap("indirect call to an SDK function that was not lifted", addr);
         }
         f->fn(c);
@@ -190,7 +187,6 @@ void sdk_host_call(Ctx *c, int index) {
             if (g) { call_indirect(c, g); return; }
         }
         if (!f) {
-            printf("\nsdklift: lifted SDK code (f_%llx) calls %s, which has no host handler.\n", (unsigned long long)c->fn, name);
             guest_trap("lifted SDK code called a function without a host handler", c->x[30] - 4);
         }
         g_host_fn[index] = f;
@@ -199,8 +195,6 @@ void sdk_host_call(Ctx *c, int index) {
 }
 
 void sdk_trap_call(Ctx *c, const char *name) {
-    printf("\nsdklift: lifted SDK code (f_%llx, called from guest %llx) reached %s: an abort path or a cut service boundary.\n",
-           (unsigned long long)c->fn, (unsigned long long)c->x[30] - 4, name);
     trace_printf("sdklift: lifted SDK code f_%llx reached %s\n", (unsigned long long)c->fn, name);
     guest_trap("lifted SDK code reached an abort path", c->x[30] - 4);
 }
@@ -236,7 +230,6 @@ void sdk_longjmp(Ctx *c) {
     SdkJmpRec *r = NULL;
     for (int i = 0; t_jmp && i < SDK_JMP_SLOTS; i++) if (t_jmp[i].key == c->x[0] && t_jmp[i].stamp) r = &t_jmp[i];
     if (!r) {
-        printf("\nsdklift: longjmp to a jmp_buf (%llx) no lifted setjmp filled on this thread\n", (unsigned long long)c->x[0]);
         guest_trap("lifted SDK longjmp without setjmp", c->x[30] - 4);
     }
     r->value = (int)c->x[1];

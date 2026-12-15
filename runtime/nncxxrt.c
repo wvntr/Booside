@@ -152,11 +152,10 @@ void cxxrt_guest_delete(Ctx *c, uint64_t p) {            /* the game's own opera
 void cxxrt_print_guest_stack(void) {
     CONTEXT ctx;
     RtlCaptureContext(&ctx);
-    printf("guest call stack (innermost first):\n");
     uint64_t last = 0;
     for (int depth = 0, shown = 0; depth < 600 && shown < 48; depth++) {
         uint64_t g = guest_function_of(ctx.Rip);
-        if (g && g != last) { printf("  f_%llx\n", (unsigned long long)g); trace_printf("  f_%llx\n", (unsigned long long)g); shown++; last = g; }
+        if (g && g != last) { trace_printf("  f_%llx\n", (unsigned long long)g); shown++; last = g; }
         DWORD64 base;
         RUNTIME_FUNCTION *rf = RtlLookupFunctionEntry(ctx.Rip, &base, NULL);
         if (!rf) break;
@@ -551,8 +550,7 @@ int eh_personality(Ctx *c, uint64_t call_pc, uint64_t exception, EhPad *out) {
         if (filter > 0) {                                                             /* catch clause */
             uint64_t tp = tt_base - (uint64_t)filter * (uint64_t)tt_size;
             uint64_t catch_ti = rd_enc(&tp, tt_enc, 0);
-            if (!h && catch_ti) { /* an exception of unknown origin only matches catch (...) */ }
-            else if (type_catches(catch_ti, thrown, obj, &out->adjusted)) { out->selector = filter; out->kind = EH_HANDLER; return EH_HANDLER; }
+            if (!(!h && catch_ti)) if (type_catches(catch_ti, thrown, obj, &out->adjusted)) { out->selector = filter; out->kind = EH_HANDLER; return EH_HANDLER; }
         } else if (filter < 0) {                                                      /* exception specification: a list of allowed types */
             uint64_t list = tt_base + (uint64_t)(-filter - 1), adj;
             int allowed = 0;
@@ -766,8 +764,6 @@ static uint64_t g_ti_logic_error[3], g_ti_runtime_error[3], g_ti_out_of_range[3]
                 g_ti_bad_alloc[3], g_ti_system_error[3], g_ti_ios_failure[3], g_ti_streambuf[2], g_ti_shared_count[2],
                 g_ti_shared_weak_count[5], g_ti_bool[2], g_ti_float[2], g_ti_int[2], g_ti_uint[2];
 uint64_t cxxrt_ti_logic_error(void) { return P64(g_ti_logic_error); }
-uint64_t cxxrt_ti_exception(void) { return P64(g_ti_exception); }
-uint64_t cxxrt_vt_logic_error(void) { return P64(&g_vt_logic_error[2]); }
 uint64_t cxxrt_class_ti_vptr(int kind) { return kind == TI_SI ? P64(&g_vt_si[2]) : kind == TI_VMI ? P64(&g_vt_vmi[2]) : P64(&g_vt_class[2]); }
 
 uint64_t cxxrt_refstring_new(const char *s, size_t n) {
@@ -936,7 +932,7 @@ void register_cxxrt_imports(void) {
         if (!import_lookup(cxxrt_fill[i].name)) register_imports(&cxxrt_fill[i], 1);
     register_cxxlib_imports();
     register_libc2_imports();
-    if (!eh_register_image(GUEST_BASE, 0x7500000ull, 0)) printf("nncxxrt: the exception tables of main were not found\n");
+    if (!eh_register_image(GUEST_BASE, 0x7500000ull, 0)) {}
     eh_bind_main();
     const char *path = getenv("HL_DUMP_UNREG_FINAL");      /* every import that has no handler after ALL registrations */
     if (path && path[0]) {

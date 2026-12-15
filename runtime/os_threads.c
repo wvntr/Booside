@@ -1,4 +1,4 @@
-/* nn::os threading and synchronisation on top of Win32.
+/* nn::os threading and synchronisation on Win32
  *
  * Guest synchronisation objects (MutexType, EventType, ...) are opaque here:
  * each one is identified by its guest address and backed by a host object
@@ -91,24 +91,13 @@ static void obj_reset(uint64_t key) {
 
 static DWORD ns_to_ms(int64_t ns) { return ns <= 0 ? 0 : (DWORD)((ns + 999999) / 1000000); }
 
-/* A guest thread polling for work other threads are doing: SleepThread(0) in a loop, or the job system's try-to-run with
- * nothing to run (game_shim_eh.c h_job_try). The console gives each of the game's three threads a core of its own, so
- * LM3 spins there; on Linux sched_yield returns at once on an idle core and each such thread burns a whole host core
- * (a laptop's CPU at 86 C at a steady 60 fps). Back-to-back polls yield for the first HL_IDLE_SPIN_US (200 us), then
- * sleep HL_IDLE_SLEEP_US (20 us) a time; a gap of over 50 us between polls (the thread ran something) starts a new wait.
- * Measured in the lobby: 1.73 -> 0.80 host cores at 60 fps, 272 -> 270 fps flat out (frame_rate = 960).
- * HL_IDLE_SLEEP_US=0: always yield, as before. Windows: off unless it is set. 500 takes the
- * CPU time of a frame from 49 to 22 ms (30 fps), but each sleep lasts ~1 ms and the frames' p99 goes from 35 to 45 ms. */
+/* had to use some additional stuff because my pc was OVERHEATING I SWEAR */
 #ifdef __linux__
 #define IDLE_SLEEP_US 20
 #else
 #define IDLE_SLEEP_US 0
 #endif
 static void sleep_ns(int64_t ns);
-/* The job system's waits (game_shim_eh.c h_job_try, h_group_wait): asleep until some worker is done with a job. Spins for the first JOB_SPIN_US, as most waits are shorter than waking up takes. The 2 ms are for a wait
- * that ends in another way. Polls as before with HL_JOB_WAIT=0 and below
- * 60 fps, where it saves nothing (the thread spins elsewhere) and makes the frames uneven. At 60 fps: 36 -> 24 ms of CPU
- * time a frame, p99 the same 17.0 ms. */
 #define JOB_SPIN_US 200
 static volatile LONG g_job_seq, g_job_waiting;
 uint32_t os_job_seq(void) { return (uint32_t)InterlockedCompareExchange(&g_job_seq, 0, 0); }
@@ -137,7 +126,7 @@ void os_job_wait(uint32_t seq) { (void)seq; os_idle_poll(); }
 #endif
 void os_idle_poll(void) {
     static int spin_us = -1, sleep_us;
-    static LONGLONG per_us;                 /* the counter's ticks in a microsecond */
+    static LONGLONG per_us;                 /* counter's ticks in a microsecond! */
     static _Thread_local LONGLONG t_start, t_last;
     if (spin_us < 0) {
         const char *e = getenv("HL_IDLE_SLEEP_US");
@@ -155,7 +144,7 @@ void os_idle_poll(void) {
     else {
 #ifdef __linux__
         static _Thread_local int t_slack;
-        if (!t_slack) { t_slack = 1; prctl(PR_SET_TIMERSLACK, 5000UL); }      /* the default 50 us of slack would triple the sleep */
+        if (!t_slack) { t_slack = 1; prctl(PR_SET_TIMERSLACK, 5000UL); }      /* default 50 us of slack would triple the sleep */
         struct timespec ts = { 0, (long)sleep_us * 1000 };
         nanosleep(&ts, NULL);
 #else
@@ -207,15 +196,15 @@ static void sleep_ns(int64_t ns) {
         QueryPerformanceCounter(&q1); QueryPerformanceFrequency(&fq);
         double ms = (double)(q1.QuadPart - q0.QuadPart) * 1000.0 / (double)fq.QuadPart, asked = (double)ns / 1e6;
         {   /* per thread and frame: how many sleeps, asked and slept in all; a line when a frame after 1900 had over 8 ms of them */
-            static _Thread_local long long fr0, cnt, zero; static _Thread_local double a_sum, s_sum, a_max; static LONG nf;
+            static _Thread_local long long fr0; static _Thread_local double a_sum, s_sum, a_max; static LONG nf;
             long long fr = nvn_front_frame_next();
             if (fr != fr0) {
-                if (fr0 > 1900 && s_sum > 8.0 && InterlockedIncrement(&nf) <= 300) printf("sleep_log: frame %lld, thread %lu: %lld sleeps in the frame, asked %.3f ms in all (longest asked %.3f), slept %.3f ms\n", fr0, GetCurrentThreadId(), cnt, a_sum, a_max, s_sum);
-                fr0 = fr; cnt = 0; a_sum = s_sum = a_max = 0;
+                if (fr0 > 1900 && s_sum > 8.0 && InterlockedIncrement(&nf) <= 300) {}
+                fr0 = fr; a_sum = s_sum = a_max = 0;
             }
-            cnt++; a_sum += asked; s_sum += ms; if (asked > a_max) a_max = asked;
+            a_sum += asked; s_sum += ms; if (asked > a_max) a_max = asked;
         }
-        if (ms > asked + 2.0 && InterlockedIncrement(&nl) <= 600) { printf("sleep_log: frame %lld, thread %lu: asked %.3f ms, slept %.3f ms (%s)\n", nvn_front_frame_next(), GetCurrentThreadId(), asked, ms, timer ? "high-resolution timer" : "Sleep"); fflush(stdout); }
+        if (ms > asked + 2.0 && InterlockedIncrement(&nl) <= 600) { }
     }
 }
 
@@ -515,19 +504,12 @@ static void mtx_lock_stat(Ctx *c) {
     if (cont) { InterlockedIncrement64(&g_ms_cont[k]); InterlockedAdd64(&g_ms_cont_tk[k], t2.QuadPart - t1.QuadPart); }
     LONG64 n = InterlockedIncrement64(&g_ms_calls[k]);
     if (k == 0 && n % 200000 == 0) {
-        static LONG64 last_t, last[2][5];
+        static LONG64 last[2][5];
         LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-        double ns = 1e9 / (double)fq.QuadPart, secs = last_t ? (double)(t2.QuadPart - last_t) / (double)fq.QuadPart : 0;
         for (int i = 0; i < 2; i++) {
             LONG64 v[5] = {g_ms_calls[i], g_ms_look[i], g_ms_enter[i], g_ms_cont[i], g_ms_cont_tk[i]}, d[5];
             for (int q = 0; q < 5; q++) { d[q] = v[q] - last[i][q]; last[i][q] = v[q]; }
-            if (secs > 0 && d[0] > 0)
-                printf("os_mutexstat: %s: %lld lock calls in %.1f s (%.0f per 1/60 s), table look-up %.0f ns per call, the lock itself %.0f ns per call (%.3f ms per 1/60 s both together), found taken %lld times (%.2f %%), waited %.3f ms per 1/60 s for those, %.1f us each | look-up %s\n",
-                       i ? "other threads" : "main thread", (long long)d[0], secs, (double)d[0] / secs / 60.0, (double)d[1] * ns / (double)d[0], (double)d[2] * ns / (double)d[0], (double)(d[1] + d[2]) * ns / 1e6 / secs / 60.0,
-                       (long long)d[3], 100.0 * (double)d[3] / (double)d[0], (double)d[4] * ns / 1e6 / secs / 60.0, d[3] ? (double)d[4] * ns / 1e3 / (double)d[3] : 0.0, g_obj_lf ? "without the table lock" : "under the table lock");
         }
-        last_t = t2.QuadPart;
-        fflush(stdout);
     }
 }
 static void mtx_lock(Ctx *c) {
@@ -670,9 +652,6 @@ static void fib_switch(Ctx *c) {
     t_fiber = next;
     if (next && !obj(next)->fiber) {                  /* [Recomps#1] say which fiber, instead of SwitchToFiber(NULL) reading address 0 */
         Obj *n = obj(next);
-        printf("\nSwitchToFiber(0x%llx) from %llx: no host fiber (entry %llx, stack %llx+%llx; %s)\n", (unsigned long long)next,
-               (unsigned long long)c->x[30], (unsigned long long)n->fn, (unsigned long long)n->stack, (unsigned long long)n->stack_size,
-               n->fn ? "initialised, then finalised" : "never initialised at this address");
         guest_trap("nn::os::SwitchToFiber to a fiber that has no host fiber", c->x[30] - 4);
     }
     SwitchToFiber(next ? obj(next)->fiber : t_thread_fiber);
@@ -703,7 +682,6 @@ int host_fixed_random(void *buffer, uint64_t size, const char *who, uint64_t lr)
     }
     LONG n = ++calls;
     InterlockedExchange(&lock, 0);
-    if (n <= 16) printf("fixed seed: %s call %ld, %llu bytes, caller %llx\n", who, n, (unsigned long long)size, (unsigned long long)lr);
     return 1;
 }
 static void os_GenerateRandomBytes(Ctx *c) {

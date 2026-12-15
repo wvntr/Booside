@@ -29,9 +29,6 @@ static int missing_warn_only(void) {
 }
 static void nvn_generic(Ctx *c) {
     log_call(c);
-    printf("nvn: MISSING function %s was called (x0=%llx x1=%llx x2=%llx x3=%llx)%c", hostfn_current_name(), (unsigned long long)c->x[0], (unsigned long long)c->x[1],
-           (unsigned long long)c->x[2], (unsigned long long)c->x[3], 10);
-    fflush(stdout);
     if (!missing_warn_only()) {
         printf("nvn: stopping: %s has no implementation (HL_NVN_MISSING=warn to continue with a zero answer)%c", hostfn_current_name(), 10);
         fflush(stdout);
@@ -41,7 +38,7 @@ static void nvn_generic(Ctx *c) {
 }
 /* nvnDeviceGetInteger(device, pname, int *out): device capabilities.
  * [Recomps#1] 2026-10-17: the answers come from the player's own sdk. Its NVN code answers most pnames with a fixed
- * number; `dump2native tables` (dump2native/src/tables.rs) reads those out of targets/exefs/sdk.elf into gen/nvn_devinfo.h (generated on the
+ * number, `dump2native tables` (dump2native/src/tables.cpp) reads those out of targets/exefs/sdk.elf into gen/nvn_devinfo.h (generated on the
  * player's PC, never published), and they are used first. This file only holds what the sdk does not answer with a
  * fixed number (it reads its live device object for them) plus, as documented fallback, the publicly sourced values of
  * the parameters the game asks for. Every other pname answers 0 and is counted (print_devinfo_summary, and a trace line
@@ -259,8 +256,6 @@ static ImportFn pick(const char *name) {
     ImportFn gl = nvn_gl_pick(name);
     if (gl) return gl;
     (void)n;
-    printf("nvn: MISSING at fetch: the game obtained %s, which has no implementation (calling it stops the game)%c", name, 10);
-    fflush(stdout);
     return nvn_generic;
 }
 

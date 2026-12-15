@@ -8,7 +8,7 @@
  * GPU, no DLL, an old driver, a failed call) fsr_run goes on with FSR's passes and nothing else changes.
  *
  * nvngx_dlss.dll is beside booside(.exe) (the folder above this program's) or beside this program: the
- * launcher's Get DLSS puts NVIDIA's pinned copy there (dump2native runtimes), or the player puts their own.
+ * Get DLSS in booside.exe puts NVIDIA's pinned copy there (dump2native runtimes), or the player puts their own.
  * Windows (and Proton, which provides nvngx.dll) and Linux: there the NVIDIA driver's NGX runtime is libnvidia-ngx.so.1,
  * with the same NVSDK_NGX_VULKAN_* entry points, and the player's DLSS file is the SDK's libnvidia-ngx-dlss.so.<version>,
  * in the same two folders. Its parameter interface is the same C++ class, laid out by the Itanium C++ ABI there: each
@@ -61,12 +61,11 @@ static struct {
 } DL;
 
 static void dlss_off(const char *why, NgxResult r) {
-    if (DL.ok >= 0) { if (r) printf("nvn_vk_dlss: DLSS is off, FSR 3.1 takes its place: %s (NGX result 0x%08x)\n", why, r); else printf("nvn_vk_dlss: DLSS is off, FSR 3.1 takes its place: %s\n", why); }
     DL.ok = -1;
 }
 #ifdef _WIN32
 static int dlss_file(const wchar_t *dir) { wchar_t p[MAX_PATH + 20]; _snwprintf(p, MAX_PATH + 20, L"%ls\\nvngx_dlss.dll", dir); p[MAX_PATH + 19] = 0; return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
-static int dlss_find(void) {                       /* the player's DLL: beside the launcher (the folder above), else beside this program */
+static int dlss_find(void) {                       /* the player's DLL: beside booside.exe (the folder above), else beside this program */
     if (DL.dir[0]) return 1;
     DWORD n = GetModuleFileNameW(NULL, DL.exe, MAX_PATH);
     if (!n || n >= MAX_PATH) return 0;
@@ -89,7 +88,7 @@ static int dlss_file(const char *dir) {            /* the SDK's libnvidia-ngx-dl
     closedir(d);
     return found;
 }
-static int dlss_find(void) {                       /* the player's DLSS file: beside the launcher (the folder above), else beside this program */
+static int dlss_find(void) {                       /* the player's DLSS file: beside booside.exe (the folder above), else beside this program */
     if (DL.dir[0]) return 1;
     char exe[DLSS_PATH], up[DLSS_PATH];
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
@@ -110,10 +109,9 @@ static int dlss_find(void) {                       /* the player's DLSS file: be
  * (nobody else's device changes) */
 static void dlss_device_exts(const VkExtensionProperties *dext, uint32_t ndext) {
     if (V.props.vendorID != 0x10de || !dlss_find()) return;
-    if (!has_name(dext, ndext, "VK_NVX_binary_import") || !has_name(dext, ndext, "VK_NVX_image_view_handle")) { printf("nvn_vk_dlss: " DLSS_FILE " found, but the driver has no VK_NVX_binary_import / VK_NVX_image_view_handle\n"); return; }
+    if (!has_name(dext, ndext, "VK_NVX_binary_import") || !has_name(dext, ndext, "VK_NVX_image_view_handle")) { return; }
     D.exts[D.next++] = "VK_NVX_binary_import"; D.exts[D.next++] = "VK_NVX_image_view_handle";
     DL.ext = 1;
-    printf("nvn_vk_dlss: " DLSS_FILE " found in %ls: the device is made with VK_NVX_binary_import and VK_NVX_image_view_handle\n", DL.dir);
 }
 #ifdef _WIN32
 static HMODULE dlss_core(void) {                   /* the driver's NGX runtime: System32 (Proton puts it there too), else the folder the driver names in the registry */
@@ -141,15 +139,13 @@ static int dlss_vtable_ok(void) {
     return ok;
 }
 static void ngx_log(const char *msg, int level, int feature) {      /* NVSDK_NGX_AppLogCallback; any thread */
-    size_t n = msg ? strlen(msg) : 0;
-    printf("ngx: [%d/%d] %.*s\n", feature, level, (int)(n && msg[n - 1] == '\n' ? n - 1 : n), msg ? msg : "");
 }
 static int dlss_setup(void) {                      /* render thread, once */
     if (V.props.vendorID != 0x10de) { dlss_off("this is not an NVIDIA GPU", 0); return 0; }
 #ifdef _WIN32
-    if (!dlss_find()) { dlss_off("no nvngx_dlss.dll beside booside.exe (Get DLSS in the launcher's Upscaling settings, or copy it there from a game that has DLSS, then start again)", 0); return 0; }
+    if (!dlss_find()) { dlss_off("no nvngx_dlss.dll beside booside.exe (Get DLSS in booside.exe's Extras tab, or copy it there from a game that has DLSS, then start again)", 0); return 0; }
 #else
-    if (!dlss_find()) { dlss_off("no libnvidia-ngx-dlss.so.<version> beside booside (Get DLSS in the launcher's Upscaling settings, or copy it there from NVIDIA's DLSS SDK, then start again)", 0); return 0; }
+    if (!dlss_find()) { dlss_off("no libnvidia-ngx-dlss.so.<version> beside booside (Get DLSS in booside.exe's Extras tab, or copy it there from NVIDIA's DLSS SDK, then start again)", 0); return 0; }
 #endif
     if (!DL.ext || !D.has_push || !D.f12.bufferDeviceAddress) { dlss_off("the device lacks an extension NGX needs", 0); return 0; }
     DL.core = dlss_core();
@@ -172,7 +168,6 @@ static int dlss_setup(void) {                      /* render thread, once */
     static const char k_id[] = "b3f1a0c4-7d2e-4c59-9a61-3e8f5d2c7b10";
     NgxResult r = DL.init ? DL.init(k_id, 0, "1.0", DL.exe, V.instance, V.gpu, V.device, (void *)vkGetInstanceProcAddr, (void *)vkGetDeviceProcAddr, 0x15, &ci)
                           : DL.init9(k_id, 0, "1.0", DL.exe, V.instance, V.gpu, V.device, 0x15, &ci);
-    printf("nvn_vk_dlss: NGX started with %s: result 0x%08x\n", DL.init ? "Init_ProjectID_Ext" : "Init_ProjectID", r);
     if (r != 1) { dlss_off("NGX did not start", r); return 0; }
     NgxParam *cap = NULL; int have = 0, need_drv = 0, why = 0;
     r = DL.caps(&cap);
@@ -184,7 +179,6 @@ static int dlss_setup(void) {                      /* render thread, once */
     r = DL.alloc(&DL.par);
     if (r != 1 || !DL.par) { dlss_off("NGX gave no parameters", r); return 0; }
     DL.ok = 1;
-    printf("nvn_vk_dlss: NGX ready, DLSS available (the player's " DLSS_FILE " in %ls)\n", DL.dir);
     return 1;
 }
 static void dlss_retire(void) {                    /* the feature in use goes to the list of the replaced */
@@ -207,7 +201,7 @@ static int dlss_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
      * feature (a long frame each time). A larger scene, another output, mode or format does. */
     if (!DL.h || w > DL.w || h > DL.h_ || DL.uw != uw || DL.uh != uh || DL.mode != g_rs_mode || DL.fmt != out->fmt) {
         int mw = w, mh = h;
-        LONG64 t0 = tk(); LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
+        LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
         if (DL.h && DL.uw == uw && DL.uh == uh) { if (mw < DL.w) mw = DL.w; if (mh < DL.h_) mh = DL.h_; }      /* never below the last one's */
         dlss_retire();
         ngx_set_u(DL.par, "CreationNodeMask", 1); ngx_set_u(DL.par, "VisibilityNodeMask", 1);
@@ -219,7 +213,7 @@ static int dlss_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
         NgxResult r = DL.create1(V.device, R.cmd, 1, DL.par, &DL.h);
         if (r != 1 || !DL.h) { DL.h = NULL; dlss_off("the DLSS feature was not created", r); return 0; }
         DL.w = mw; DL.h_ = mh; DL.uw = uw; DL.uh = uh; DL.mode = g_rs_mode; DL.fmt = out->fmt; reset = 1;
-        if (DL.made++ < 8 || DL.made % 64 == 0) printf("nvn_vk_dlss: feature %lld made: up to %dx%d to %dx%d, quality value %d, output format %d, %.1f ms\n", (long long)DL.made, mw, mh, uw, uh, k_quality[g_rs_mode - 6], (int)out->fmt, (double)(tk() - t0) * 1000.0 / (double)fq.QuadPart);
+        if (DL.made++ < 8 || DL.made % 64 == 0) {}
     }
     vt_layout(mv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);      /* NGX: inputs read-only, the output general (as FI_OUT is) */
     NgxRes rc, rd, rm, ro;
@@ -244,7 +238,7 @@ static int dlss_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
     if (r != 1) { dlss_off("a DLSS frame failed", r); return 0; }
     fsr_barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
-    if (DL.runs++ == 0) printf("nvn_vk_dlss: first DLSS frame, %dx%d to %dx%d, jitter %.3f, %.3f px\n", w, h, uw, uh, (double)F.k.jitterOffset[0], (double)F.k.jitterOffset[1]);
+    if (DL.runs++ == 0) {}
     return 1;
 }
 static void dlss_present(void) {                   /* fsr_present: replaced features whose frames are done; the one in use when DLSS was turned off */
@@ -264,7 +258,6 @@ static void dlss_shutdown(void) {                  /* fsr_shutdown: the GPU is i
 static void dlss_device_exts(const VkExtensionProperties *dext, uint32_t ndext) { (void)dext; (void)ndext; }
 static int dlss_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset) {
     static int said; (void)vc; (void)vd; (void)w; (void)h; (void)uw; (void)uh; (void)reset;
-    if (!said++) printf("nvn_vk_dlss: DLSS is off, FSR 3.1 takes its place: this build has DLSS on Windows only\n");
     return 0;
 }
 static void dlss_present(void) {}

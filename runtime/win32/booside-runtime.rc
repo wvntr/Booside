@@ -1,2 +1,2 @@
-/* booside-runtime.exe: its manifest (dump2native/src/link.rs) */
+/* booside-runtime.exe: its manifest (dump2native/src/link.cpp) */
 1 24 "utf8.manifest"

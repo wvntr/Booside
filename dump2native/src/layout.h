@@ -2,11 +2,11 @@
 // Program N of the application: targets/programN/, build/programN/, build/programN/gen/. The runtime sources, lifter/
 // and prebuilt/ are the checkout's for every program.
 //
-// A data folder (HL_DATA, or --data <folder>; the launcher passes it) takes everything a build writes, so the checkout
+// A data folder (HL_DATA, or --data <folder>, booside.exe passes it) takes everything a build writes, so the checkout
 // can be read-only (a mounted AppImage): <data>/targets/, <data>/build/ with the tables in <data>/build/gen/, and
 // <data>/config/ and <data>/mods/ (data_root). Without one, all of it stays in the checkout as before.
 //
-// shortcut: one program per dump2native process at a time (set_program before the steps); pass it down if two must build at once
+// shortcut: one program per dump2native process at a time (set_program before the steps). Pass it down if two must build at once
 #pragma once
 #include "util.h"
 #include <array>
@@ -26,9 +26,9 @@ struct Folders { fs::path targets, build, gen; };
 Folders folders(const fs::path& repo, uint32_t p);
 Folders folders_in(const fs::path& repo, const std::optional<fs::path>& data, uint32_t p); // tests
 
-fs::path game(const fs::path& repo);       // games/<name>
+fs::path game(const fs::path& repo);
 fs::path targets(const fs::path& repo);
 fs::path build(const fs::path& repo);
 fs::path gen(const fs::path& repo);        // runtime/gen for program 0: the folder every older build used
 
-} // namespace hl::layout
+}

@@ -112,7 +112,7 @@ void os_signal_event(uint64_t key);                   /* os_threads.c */
 
 /* ---------------------------------------------------------------- small helpers */
 static int g_log;                                     /* HL_MOVIE_LOG */
-static uint64_t g_alloc_fn, g_free_fn, g_alloc_user;  /* movie::SetAllocator */
+static uint64_t g_free_fn, g_alloc_user;  /* movie::SetAllocator */
 
 /* Call a guest function with up to five arguments; the caller's registers are preserved. */
 static uint64_t gcall(Ctx *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
@@ -353,7 +353,6 @@ static int ext_open_bytes(Ext *e, unsigned char *data, size_t size) {
     a->fmt->pb = a->io;
     int r = avformat_open_input(&a->fmt, NULL, NULL, NULL);
     if (r < 0 || avformat_find_stream_info(a->fmt, NULL) < 0) {
-        printf("movie: FFmpeg cannot open %s (%zu bytes): %d\n", e->path, size, r);
         if (r >= 0) avformat_close_input(&a->fmt); else avformat_free_context(a->fmt);
         av_freep(&a->io->buffer); avio_context_free(&a->io); free(a->data); free(a);
         return 0;
@@ -379,14 +378,8 @@ static int ext_open_bytes(Ext *e, unsigned char *data, size_t size) {
         }
         a->fmt->streams[i]->discard = AVDISCARD_ALL;                       /* the game selects what it decodes */
     }
-    printf("movie: opened %s with FFmpeg: %zu bytes, %.1f s, %d tracks:", e->path, size, e->duration_us / 1e6, e->ntracks);
     for (int i = 0; i < e->ntracks; i++) {
-        Track *tr = &e->tr[i];
-        if (tr->kind == 0) printf("  [%d] %s %dx%d %.2f fps", i, tr->mime, tr->w, tr->h, tr->fps);
-        else if (tr->kind == 1) printf("  [%d] %s %d Hz %d ch", i, tr->mime, tr->rate, tr->ch);
-        else printf("  [%d] %s", i, tr->mime);
     }
-    printf("\n");
     return 1;
 }
 static void dec_close(struct AvSrc *a, int i) {
@@ -403,7 +396,6 @@ static int ext_select(Ext *e, int i, int on) {
         AVCodecContext *cc = cd ? avcodec_alloc_context3(cd) : NULL;
         if (cc) cc->thread_count = 0;                                      /* automatic */
         if (!cc || avcodec_parameters_to_context(cc, st->codecpar) < 0 || avcodec_open2(cc, cd, NULL) < 0) {
-            printf("movie: track %d (%s): no FFmpeg decoder; track left unselected\n", i, tr->mime);
             avcodec_free_context(&cc);
             ok = 0;
         } else a->dec[i] = cc;
@@ -414,7 +406,6 @@ static int ext_select(Ext *e, int i, int on) {
     release_ahead(e, i);
     tr->selected = on && ok;
     tr->eos = 0;
-    printf("movie: %s track %d (%s)%s\n", on ? "selected" : "unselected", i, tr->mime, ok ? "" : " FAILED");
     return ok ? ST_OK : ST_UNSUPPORTED;
 }
 /* A decoded frame as the sample the game's buffers take: video tightly packed NV12 (rows of w), audio interleaved s16. */
@@ -457,7 +448,7 @@ static int src_read(Ext *e, int i, Sample **out, int64_t *us) {
             return 0;
         }
         if (r == AVERROR_EOF) return 1;
-        if (r != AVERROR(EAGAIN)) { printf("movie: FFmpeg decoding of track %d failed: %d\n", i, r); return -1; }
+        if (r != AVERROR(EAGAIN)) { return -1; }
         AVPacket *pk = NULL;
         if (a->qn[i]) { pk = a->q[i][0]; memmove(&a->q[i][0], &a->q[i][1], sizeof pk * (size_t)--a->qn[i]); }
         else while (!a->file_eof) {
@@ -470,7 +461,7 @@ static int src_read(Ext *e, int i, Sample **out, int64_t *us) {
             }
             av_packet_unref(a->pk);
         }
-        if (pk) { r = avcodec_send_packet(cc, pk); av_packet_free(&pk); if (r < 0 && r != AVERROR(EAGAIN)) { printf("movie: FFmpeg rejects a packet of track %d: %d\n", i, r); return -1; } }
+        if (pk) { r = avcodec_send_packet(cc, pk); av_packet_free(&pk); if (r < 0 && r != AVERROR(EAGAIN)) { return -1; } }
         else if (!a->flushed[i]) { avcodec_send_packet(cc, NULL); a->flushed[i] = 1; }     /* the file is read: drain the decoder */
         else return 1;
     }
@@ -506,7 +497,7 @@ static int ext_fill(Ext *e) {
         if (skip < 0) { const char *v = getenv("HL_SKIP_MOVIES"); skip = v && atoi(v) != 0; }
         static unsigned long long keep = 0;                /* HL_SKIP_MOVIES=<n>: n > 1 lets the first n samples through (default 1 = 12) */
         if (skip > 0 && !keep) { const char *v = getenv("HL_SKIP_MOVIES"); keep = atoi(v) > 1 ? (unsigned long long)atoi(v) : 12; }
-        if (skip && e->samples_read >= keep) { if (!e->eos) printf("movie: HL_SKIP_MOVIES: end of stream after %llu samples%c", e->samples_read, 10); e->eos = 1; return ST_END; }
+        if (skip && e->samples_read >= keep) { e->eos = 1; return ST_END; }
     }
     if (e->eos || !e->rd) return ST_END;
     int best = -1;
@@ -523,7 +514,6 @@ static int ext_fill(Ext *e) {
             }
             if (r < 0) {
                 tr->failed = 1;                           /* the decoder of this track reports it: dec_error_check */
-                printf("movie: reading track %d failed after %llu samples: treating as its end\n", i, e->samples_read);
                 tr->eos = 1;
                 break;
             }
@@ -534,7 +524,7 @@ static int ext_fill(Ext *e) {
         }
         if (e->ahead[i].have && (best < 0 || e->ahead[i].us < e->ahead[best].us)) best = i;
     }
-    if (best < 0) { if (!e->eos) printf("movie: end of stream after %llu samples\n", e->samples_read); e->eos = 1; return ST_END; }
+    if (best < 0) { e->eos = 1; return ST_END; }
     e->have_pending = 1; e->pending = e->ahead[best].s; e->pend_track = best; e->pend_us = e->ahead[best].us; e->pend_consumed = 0;
     return ST_OK;
 }
@@ -549,7 +539,6 @@ static void ext_dtor_common(Ctx *c, int deleting) {
         src_close(e);
         ext_unlock(e);
         DeleteCriticalSection(&e->cs);
-        printf("movie: Extractor destroyed (%llu samples read)\n", e->samples_read);
         free(e);
         wr64(A0 + 8, 0);
     }
@@ -560,7 +549,7 @@ static void ext_deleting_dtor(Ctx *c) { ext_dtor_common(c, 1); }
 
 static int ext_set_source_bytes(Ext *e, unsigned char *data, size_t size) {
     const char *save = getenv("HL_MOVIE_SAVE");
-    if (save) { FILE *f = fopen(save, "wb"); if (f) { fwrite(data, 1, size, f); fclose(f); printf("movie: saved %zu bytes to %s\n", size, save); } }
+    if (save) { FILE *f = fopen(save, "wb"); if (f) { fwrite(data, 1, size, f); fclose(f); } }
     int ok = ext_open_bytes(e, data, size);
     return ok ? ST_OK : ST_FAILED;
 }
@@ -574,11 +563,10 @@ static void ext_SetDataSource_reader(Ctx *c) {       /* (ClientStreamReader *rea
     uint64_t vt = rd64(reader);
     uint64_t handle = 0;
     uint64_t ok = gcall(c, rd64(vt + 0x10), reader, (uint64_t)(uintptr_t)path, (uint64_t)(uintptr_t)&handle, 0, 0);
-    if (!(ok & 1)) { printf("movie: SetDataSource(%s): the game's reader could not open it\n", path); RET(ST_FAILED); return; }
+    if (!(ok & 1)) { RET(ST_FAILED); return; }
     int64_t size = 0;
     uint64_t r = gcall(c, rd64(vt + 0x28), reader, handle, (uint64_t)(uintptr_t)&size, 0, 0);
     if (size <= 0 || size > (int64_t)2 << 30) {       /* the SDK ignores GetSize's return value [subsdk 0x1d93dc] */
-        printf("movie: SetDataSource(%s): GetSize -> %llx, size %lld\n", path, (unsigned long long)r, (long long)size);
         gcall(c, rd64(vt + 0x20), reader, handle, 0, 0, 0);
         RET(ST_FAILED); return;
     }
@@ -594,8 +582,6 @@ static void ext_SetDataSource_reader(Ctx *c) {       /* (ClientStreamReader *rea
     }
     QueryPerformanceCounter(&t1);
     gcall(c, rd64(vt + 0x20), reader, handle, 0, 0, 0);
-    printf("movie: SetDataSource(%s): read %lld of %lld bytes through the game's reader in %.2f s\n", path, (long long)got, (long long)size,
-           (double)(t1.QuadPart - t0.QuadPart) / f0.QuadPart);
     if (got != size) { free(data); RET(ST_FAILED); return; }
     RET(ext_set_source_bytes(e, data, (size_t)size));
 }
@@ -606,7 +592,7 @@ static void ext_SetDataSource_path(Ctx *c) {         /* (const char *path): a ho
     if (!e || !path) { RET(ST_INVALID); return; }
     strncpy(e->path, path, sizeof e->path - 1);
     FILE *f = fopen(path, "rb");
-    if (!f) { printf("movie: SetDataSource(%s): not a host file\n", path); RET(ST_FAILED); return; }
+    if (!f) { RET(ST_FAILED); return; }
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
     unsigned char *data = malloc((size_t)sz);
     size_t got = fread(data, 1, (size_t)sz, f);
@@ -644,7 +630,6 @@ static void ext_GetTrackConfiguration(Ctx *c) {       /* (int track, MediaData *
     }
     md_set_ptr(m, "nn-extractor", (uint64_t)(uintptr_t)e);    /* lets the decoder find its source */
     md_set_i32(m, "nn-track", i);
-    if (g_log) printf("movie: GetTrackConfiguration(%d) -> %s\n", i, tr->mime);
     RET(ST_OK);
 }
 
@@ -662,7 +647,6 @@ static void ext_SeekTo(Ctx *c) {                      /* (int64 timeUs) */
     e->eos = 0;
     for (int i = 0; i < e->ntracks; i++) e->tr[i].eos = 0;
     ext_unlock(e);
-    printf("movie: SeekTo(%.3f s)%s\n", (int64_t)A1 / 1e6, ok ? "" : " FAILED");
     RET(ok ? ST_OK : ST_FAILED);
 }
 
@@ -748,7 +732,6 @@ static void dlog(Dec *d, const char *fmt, ...) {      /* HL_MOVIE_LOG: one line 
     va_start(ap, fmt);
     vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    printf("movie[%5lu %8llu] %c%04llx %s\n", GetCurrentThreadId(), (unsigned long long)GetTickCount64(), d->is_video ? 'V' : 'A', (unsigned long long)((uintptr_t)d >> 4 & 0xffff), line);      /* the hex: which decoder */
 }
 
 /* Frees every sample the decoder holds and empties all lists (caller holds the lock). */
@@ -796,8 +779,6 @@ static void dec_dtor_common(Ctx *c, int deleting) {
         dec_release_all(d);
         dec_unlock(d);
         DeleteCriticalSection(&d->cs);
-        printf("movie: Decoder(%s) destroyed: %llu input buffers, %llu output buffers, %llu copied to the game, %llu refused, %llu flushes\n",
-               d->is_video ? "video" : "audio", d->in_count, d->out_count, d->copied, d->dropped, d->flushes);
         free(d->mem);
         sws_freeContext(d->sws); free(d->rgba);
         free(d);
@@ -825,8 +806,6 @@ static void dec_Configure(Ctx *c) {                   /* (MediaData *format) */
     }
     d->ext = (Ext *)(uintptr_t)ext;
     d->track = track;
-    printf("movie: Decoder(%s type %d, output format %d) configured for track %d (%s%s, %dx%d, %d Hz, %d ch)\n",
-           d->is_video ? "video" : "audio", d->type, d->fmt, track, mime, ext ? "" : ", NO extractor link, ", d->w, d->h, d->rate, d->ch);
     if (!ext) { RET(ST_UNSUPPORTED); return; }
     RET(ST_OK);                                       /* input buffers are offered by Start, not here */
 }
@@ -920,7 +899,6 @@ static void dec_Reset(Ctx *c) { dec_halt(c, "Reset", 1); }
 static void dec_error_check(Dec *d) {                 /* called with the decoder locked */
     if (d->last_error || !d->ext || d->track < 0 || d->track >= d->ext->ntracks || !d->ext->tr[d->track].failed) return;
     d->last_error = ST_FAILED;
-    printf("movie: decoder of track %d: codec error -> last error 0x%x, error event signalled\n", d->track, ST_FAILED);
     signal_event(d, 3);
 }
 static void dec_GetLastError(Ctx *c) { Dec *d = dec_of(A0); RET(d ? d->last_error : ST_FAILED); }
@@ -964,7 +942,7 @@ static void dec_GetInputBuffer(Ctx *c) {              /* (int index, Buffer *out
 
 static void dec_SendInputBufferForDecode(Ctx *c) {    /* (int index, int offset, int size, int64 timeUs, unsigned flags) */
     Dec *d = dec_of(A0);
-    int i = (int)A1, size = (int)A3;                  /* A2 = offset, A3 = size, A4 = timeUs, x5 = flags */
+    int i = (int)A1;                  /* A2 = offset, A3 = size, A4 = timeUs, x5 = flags */
     int64_t ts = (int64_t)A4;
     uint32_t flags = (uint32_t)c->x[5];
     if (!d || i < 0 || i >= d->nin) { RET(ST_INVALID); return; }
@@ -981,7 +959,6 @@ static void dec_SendInputBufferForDecode(Ctx *c) {    /* (int index, int offset,
         if (d->ext && t.gen != d->ext->gen) stale = 1;      /* read before the last SeekTo */
     } else if (!(flags & FLAG_EOS) && !d->warned_token) {
         d->warned_token = 1;
-        printf("movie: Decoder(%s): input buffer %d holds no sample token (size %d): dropped\n", d->is_video ? "video" : "audio", i, size);
     }
     if (d->in_state[i] != IN_CLIENT || stale) {       /* an index voided by Flush, or data from before the seek: the codec refuses it */
         if (sample) hs_free(sample);
@@ -1009,7 +986,6 @@ static void dec_SendInputBufferForDecode(Ctx *c) {    /* (int index, int offset,
     d->dec_list[d->dec_n++] = i;
     int first_fmt = fmt_event_wanted(d);
     if (first_fmt) d->fmt_signalled = 1;
-    if (d->in_count == 1 || (flags & FLAG_EOS)) printf("movie: Decoder(%s): %s queued (t=%.3f s)\n", d->is_video ? "video" : "audio", flags & FLAG_EOS ? "end of stream" : "first sample", ts / 1e6);
     int ev = dec_pump(d);
     int waiting = d->dec_n, ready = d->out_n;
     dec_unlock(d);
@@ -1047,7 +1023,7 @@ static void dec_AcquireOutputBufferIndex(Ctx *c) {    /* (int *index, int64 *tim
 static size_t copy_sample(Dec *d, OutBuf *s, unsigned char *dst, size_t cap) {      /* [witchtime] already in the game's layout */
     if (!s->s || !s->s->data) return 0;
     size_t n = s->s->len < cap ? s->s->len : cap;
-    if (s->s->len > cap && !d->warned_small) { d->warned_small = 1; printf("movie: game buffer of %zu bytes is smaller than a decoded %s (%zu)\n", cap, d->is_video ? "frame" : "block", s->s->len); }
+    if (s->s->len > cap && !d->warned_small) { d->warned_small = 1; }
     if (d->is_video && s->s->len > cap) return 0;
     memcpy(dst, s->s->data, n);
     return n;
@@ -1061,7 +1037,7 @@ static size_t texture_sample(Dec *d, OutBuf *s, uint64_t texture) {
     int tw = 0, th = 0, order = nvn_gl_movie_picture(texture, NULL, &tw, &th);
     if (!s->s || !s->s->data || s->s->len < (size_t)d->w * d->h + (size_t)d->w * ((d->h + 1) / 2)) return 0;
     if (!order) {
-        if (!d->warned_small) { d->warned_small = 1; printf("movie: the game's output texture (%llx) is not an RGBA8 / BGRA8 2D texture: no picture\n", (unsigned long long)texture); }
+        if (!d->warned_small) { d->warned_small = 1; }
         return 0;
     }
     struct SwsContext *sws = sws_getCachedContext(d->sws, d->w, d->h, AV_PIX_FMT_NV12, tw, th, order == 2 ? AV_PIX_FMT_BGRA : AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
@@ -1070,7 +1046,6 @@ static size_t texture_sample(Dec *d, OutBuf *s, uint64_t texture) {
         sws_setColorspaceDetails(sws, sws_getCoefficients(d->h > 576 ? SWS_CS_ITU709 : SWS_CS_ITU601), 0, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
         d->sws = sws;
         free(d->rgba); d->rgba = malloc((size_t)tw * th * 4);
-        printf("movie: Decoder(video): pictures of %dx%d go into the game's %dx%d %s texture\n", d->w, d->h, tw, th, order == 2 ? "BGRA8" : "RGBA8");
     }
     const uint8_t *src[4] = {s->s->data, s->s->data + (size_t)d->w * d->h, NULL, NULL};
     int ss[4] = {d->w, d->w, 0, 0}, ds[4] = {tw * 4, 0, 0, 0};
@@ -1097,9 +1072,6 @@ static void dec_GetOutputBuffer(Ctx *c) {             /* (int index, Buffer *out
         wr64(b + B_I64, (uint64_t)s->ts);
         wr32(b + B_U32, s->flags);
         if (n) d->copied++;
-        if (d->copied == 1 && n) printf("movie: Decoder(%s): first frame copied to the game (%zu bytes into a %llu-byte buffer at %llx, t=%.3f s)\n",
-                                        d->is_video ? "video" : "audio", n, (unsigned long long)cap, (unsigned long long)base, s->ts / 1e6);
-        else if (d->is_video && d->copied % 300 == 0 && n) printf("movie: %llu video frames delivered (t=%.1f s)\n", d->copied, s->ts / 1e6);
     }
     dec_unlock(d);
     if (r) dlog(d, "GetOutputBuffer %d REFUSED (not held by the game)", i);
@@ -1183,7 +1155,6 @@ static void extractor_ctor(Ctx *c) {                  /* Extractor(ContainerType
     wr64(A0, (uint64_t)(uintptr_t)g_ext_vtable);
     wr64(A0 + 8, (uint64_t)(uintptr_t)e);
     input_mark("movie");
-    printf("movie: Extractor created (container type %u: %s) on %s\n", (unsigned)A1, A1 == 1 ? "mp4" : A1 == 2 ? "mkv" : A1 == 3 ? "webm" : "?", "FFmpeg");
 }
 
 static void decoder_ctor(Ctx *c) {                    /* Decoder(DecoderType, DecoderOutputFormat, DecoderMode, int) */
@@ -1201,16 +1172,11 @@ static void decoder_ctor(Ctx *c) {                    /* Decoder(DecoderType, De
     d->mem = calloc((size_t)d->nin, SLOT_BYTES);
     wr64(A0, (uint64_t)(uintptr_t)g_dec_vtable);
     wr64(A0 + 8, (uint64_t)(uintptr_t)d);
-    printf("movie: Decoder created (type %d = %s, output format %d, mode %d, %d)\n", d->type,
-           d->type == 1 ? "H.264" : d->type == 2 ? "VP8" : d->type == 3 ? "VP9" : d->type == 4 ? "AAC" : d->type == 5 ? "Vorbis" : "?",
-           d->fmt, d->mode, (int)A4);
-    if (d->is_video && d->fmt != 4 && d->mode != 2) printf("movie: WARNING output format %d requested, only 4 (NV12) is produced\n", d->fmt);
 }
 
 /* ---------------------------------------------------------------- free functions */
 static void movie_SetAllocator(Ctx *c) {              /* (alloc, free, realloc, user) */
-    g_alloc_fn = A0; g_free_fn = A1; g_alloc_user = A3;
-    printf("movie: SetAllocator(alloc %llx, free %llx, realloc %llx, user %llx)\n", (unsigned long long)A0, (unsigned long long)A1, (unsigned long long)A2, (unsigned long long)A3);
+    g_free_fn = A1; g_alloc_user = A3;
 }
 static void movie_SetCoreMask(Ctx *c) { (void)c; }
 static int g_thread_priority;
@@ -1253,7 +1219,7 @@ static const ImportDef movie_mf_imports[] = {
 
 void register_movie_mf_imports(void) {
     const char *env = getenv("HL_MOVIE");
-    if (env && atoi(env) == 0) { printf("movie: HL_MOVIE=0, keeping the failing placeholder\n"); return; }
+    if (env && atoi(env) == 0) { return; }
     g_log = getenv("HL_MOVIE_LOG") != NULL;
     InitializeCriticalSection(&g_init_lock);
     register_imports(movie_mf_imports, (int)(sizeof movie_mf_imports / sizeof movie_mf_imports[0]));

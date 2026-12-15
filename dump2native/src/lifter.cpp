@@ -10,7 +10,6 @@ namespace hl::lifter {
 using std::format;
 using u128 = unsigned __int128;
 
-// ---------------------------------------------------------------- image
 // Original .text size from section headers (SHT_PROGBITS + SHF_EXECINSTR at vaddr 0), before any code-cave extension
 // of PT_LOAD[0]. Falls back to `text_size` when the ELF has no section headers or no matching section.
 static int64_t orig_text_size_of(const Bytes& img, int64_t text_size) {
@@ -49,7 +48,7 @@ std::pair<int64_t, std::unordered_map<int64_t, uint64_t>> layout(const Bytes& im
         int64_t tag = i64_at(img, d);
         uint64_t val = u64_at(img, d + 8);
         if (tag == 0) return {text.value_or(0), tags};
-        tags.emplace(tag, val); // the first value of each tag
+        tags.emplace(tag, val);
         d += 16;
     }
 }
@@ -88,7 +87,7 @@ std::string Image::sym_name(uint32_t name_off) const { return cstr(img, file_off
 std::vector<int64_t> Image::compute_starts() const {
     std::unordered_set<int64_t> starts;
     size_t fo = file_off;
-    // Scan only original .text (never inline literal pools inside a code cave); target checks still allow the cave.
+    // Scan only original .text (never inline literal pools inside a code cave). Target checks still allow the cave.
     size_t n = (size_t)(orig_text_size / 4);
     auto text = [&](size_t i) { return u32_at(img, fo + 4 * i); };
     for (size_t i = 0; i < n; i++) {
@@ -148,7 +147,6 @@ int64_t extent(const std::vector<int64_t>& starts, int64_t entry, int64_t text_e
     return i < starts.size() && starts[i] < text_end ? starts[i] : text_end;
 }
 
-// ---------------------------------------------------------------- PLT
 std::optional<std::string> Plt::symbol(const Image& im, int64_t target) {
     if (auto it = cache_.find(target); it != cache_.end()) return it->second;
     std::optional<std::string> name;
@@ -1054,7 +1052,7 @@ std::string Fn::simd(uint32_t w) {
     int64_t immhb = (int64_t)bits(w, 22, 16);
     if (immh == 0) un("simd-imm");
     uint32_t es = 0;
-    while ((immh >> (es + 1)) != 0) es++; // 31 - leading_zeros
+    while ((immh >> (es + 1)) != 0) es++;
     int64_t left = immhb - ((int64_t)8 << es);
     int64_t right = ((int64_t)16 << es) - immhb;
     if (opc == 0x14 && !scalar && es < 3) return format("v_shll({}, {}, {}, {}, {}, {});", v(rd), v(rn), left, es, u, q);
@@ -1073,7 +1071,6 @@ std::optional<std::pair<uint64_t, uint64_t>> decode_bitmasks_opt(uint32_t n, uin
     try { return decode_bitmasks(n, imms, immr, datasize); } catch (const Unimpl&) { return std::nullopt; }
 }
 
-// ---------------------------------------------------------------- drivers
 std::pair<Lines, Bad> lift_pcs(const Image& im, CallEnv& env, Fn& f, const std::vector<int64_t>& pcs, const OnUnimpl& on_unimpl) {
     Lines lines;
     Bad bad;
@@ -1112,4 +1109,4 @@ std::pair<std::string, bool> lift_word(uint32_t w, int64_t pc, int64_t entry, in
     } catch (const Unimpl& e) { return {"UNIMPL " + e.why, f.has_br}; }
 }
 
-} // namespace hl::lifter
+}

@@ -82,12 +82,11 @@ static int script_key(int vk) {
             strcpy(g_script[g_script_count++].keys, keys);
             s += used;
         }
-        if (g_script_count) printf("input script: %d steps\n", g_script_count);
     }
     double t = (double)(GetTickCount64() - g_script_start) / 1000.0;
     for (int i = 0; i < g_script_count; i++) {
         if (t < g_script[i].at || t >= g_script[i].at + g_script[i].len) continue;
-        if (!g_script[i].said) { g_script[i].said = 1; printf("input script: t=%.1f s keys %s\n", t, g_script[i].keys); }
+        if (!g_script[i].said) { g_script[i].said = 1; }
         for (const char *k = g_script[i].keys; *k; k++) if (script_vk(*k) == vk) return 1;
     }
     return 0;
@@ -151,18 +150,17 @@ static void seq_tick(void) {                              /* once per poll of pl
                 g_seq[g_seq_count].wait = 200;
                 const char *k = strchr(tok + 7, ':');
                 if (sscanf(tok + 7, "%d-%d/%d", &g_seq[g_seq_count].lo, &g_seq[g_seq_count].hi, &g_seq[g_seq_count].need) < 2 || !k ||
-                    sscanf(k + 1, "%11[^/]/%d", g_seq[g_seq_count].keys, &g_seq[g_seq_count].wait) < 1) { printf("input sequence: bad step %s\n", tok); break; }
+                    sscanf(k + 1, "%11[^/]/%d", g_seq[g_seq_count].keys, &g_seq[g_seq_count].wait) < 1) { break; }
             } else if (!strncmp(tok, "@draws:", 7)) {
                 g_seq[g_seq_count].kind = SEQ_DRAWS;
                 g_seq[g_seq_count].need = 20;
-                if (sscanf(tok + 7, "%d-%d/%d", &g_seq[g_seq_count].lo, &g_seq[g_seq_count].hi, &g_seq[g_seq_count].need) < 2) { printf("input sequence: bad step %s\n", tok); break; }
+                if (sscanf(tok + 7, "%d-%d/%d", &g_seq[g_seq_count].lo, &g_seq[g_seq_count].hi, &g_seq[g_seq_count].need) < 2) { break; }
             } else if (tok[0] == '@') {
                 g_seq[g_seq_count].kind = SEQ_MARK;
                 strncpy(g_seq[g_seq_count].mark, tok + 1, sizeof g_seq[0].mark - 1);
-            } else if (sscanf(tok, "%d:%11[^/]/%d", &g_seq[g_seq_count].wait, g_seq[g_seq_count].keys, &g_seq[g_seq_count].hold) < 1) { printf("input sequence: bad step %s\n", tok); break; }
+            } else if (sscanf(tok, "%d:%11[^/]/%d", &g_seq[g_seq_count].wait, g_seq[g_seq_count].keys, &g_seq[g_seq_count].hold) < 1) { break; }
             g_seq_count++;
         }
-        if (g_seq_count) printf("input sequence: %d steps\n", g_seq_count);
         seq_begin(0);
     }
     {   /* HL_SEQ_HZ=<n>: the sequence advances at most n polls per second of real time, so a run whose frame rate
@@ -181,11 +179,10 @@ static void seq_tick(void) {                              /* once per poll of pl
     {   /* HL_SEQ_LOG=<n>: the draw count every n polls, to find the ranges for @draws */
         static int every = -1;
         if (every < 0) every = getenv("HL_SEQ_LOG") ? atoi(getenv("HL_SEQ_LOG")) : 0;
-        if (every > 0 && g_seq_polls % every == 0) printf("input sequence: poll %lld: %ld draws\n", (long long)g_seq_polls, g_frame_draws_seen);
     }
     if (g_seq_index >= g_seq_count) return;
     if (g_seq[g_seq_index].kind == SEQ_MARK) {
-        if (mark_seen(g_seq[g_seq_index].mark)) { printf("input sequence: poll %lld step %d: %s seen\n", (long long)g_seq_polls, g_seq_index, g_seq[g_seq_index].mark); seq_begin(g_seq_index + 1); }
+        if (mark_seen(g_seq[g_seq_index].mark)) { seq_begin(g_seq_index + 1); }
         return;
     }
     if (g_seq[g_seq_index].kind == SEQ_UNTIL) {
@@ -195,7 +192,6 @@ static void seq_tick(void) {                              /* once per poll of pl
         g_seq_left = 0;
         g_seq_run = d >= g_seq[g_seq_index].lo && d <= g_seq[g_seq_index].hi ? g_seq_run + 1 : 0;
         if (g_seq_run >= g_seq[g_seq_index].need && !g_seq_holding) {
-            printf("input sequence: poll %lld step %d: %d..%d draws per frame for %d polls (now %ld)\n", (long long)g_seq_polls, g_seq_index, g_seq[g_seq_index].lo, g_seq[g_seq_index].hi, g_seq[g_seq_index].need, d);
             seq_begin(g_seq_index + 1);
             return;
         }
@@ -203,7 +199,6 @@ static void seq_tick(void) {                              /* once per poll of pl
         if (g_seq_holding && since >= 8) g_seq_holding = 0;
         if (!g_seq_holding && since >= g_seq[g_seq_index].wait && g_seq_run == 0) {
             g_seq_holding = 1; since = 0;
-            printf("input sequence: poll %lld step %d keys %s for 8 (%ld draws), repeated until %d..%d draws\n", (long long)g_seq_polls, g_seq_index, g_seq[g_seq_index].keys, d, g_seq[g_seq_index].lo, g_seq[g_seq_index].hi);
         }
         return;
     }
@@ -211,7 +206,6 @@ static void seq_tick(void) {                              /* once per poll of pl
         LONG d = g_frame_draws_seen;
         g_seq_run = d >= g_seq[g_seq_index].lo && d <= g_seq[g_seq_index].hi ? g_seq_run + 1 : 0;
         if (g_seq_run >= g_seq[g_seq_index].need) {
-            printf("input sequence: poll %lld step %d: %d..%d draws per frame for %d polls (now %ld)\n", (long long)g_seq_polls, g_seq_index, g_seq[g_seq_index].lo, g_seq[g_seq_index].hi, g_seq[g_seq_index].need, d);
             seq_begin(g_seq_index + 1);
         }
         return;
@@ -221,7 +215,6 @@ static void seq_tick(void) {                              /* once per poll of pl
         if (!g_seq[g_seq_index].keys[0]) { seq_begin(g_seq_index + 1); return; }
         g_seq_holding = 1;
         g_seq_left = g_seq[g_seq_index].hold;
-        printf("input sequence: poll %lld step %d keys %s for %d (%ld draws)\n", (long long)g_seq_polls, g_seq_index, g_seq[g_seq_index].keys, g_seq[g_seq_index].hold, g_frame_draws_seen);
         { void nvn_front_shot_step(int step); nvn_front_shot_step(g_seq_index); }      /* track V: HL_SHOT_STEPS=1 saves the frame of every key step (renderer comparison) */
         return;
     }
@@ -284,17 +277,14 @@ static void anchor_tick(void) {                           /* once per poll */
     if (g_anchor < 0) {
         if (!mark_seen("movie")) return;
         g_anchor = 0; g_anchor_poll = g_rec_poll; g_anchor_class = -1; g_anchor_cand = -1;
-        printf("input anchor 0 at poll %lld: opening movie created\n", g_rec_poll);
         return;
     }
     int cls = draw_class(g_frame_draws_seen);
     if (cls == g_anchor_class) { g_anchor_cand = -1; return; }
     if (cls != g_anchor_cand) { g_anchor_cand = cls; g_anchor_run = 0; g_anchor_cand_poll = g_rec_poll; }
     if (++g_anchor_run >= 30) {
-        static const char *const names[4] = {"black", "low", "mid", "high"};
         g_anchor_class = cls; g_anchor_cand = -1;
         g_anchor++; g_anchor_poll = g_anchor_cand_poll;
-        printf("input anchor %d at poll %lld: %s (%ld draws per frame)\n", g_anchor, g_anchor_poll, names[cls], g_frame_draws_seen);
     }
 }
 
@@ -314,8 +304,7 @@ static void record_or_replay(uint64_t *buttons, int *lx, int *ly) {
                 g_play[g_play_count].poll = poll; g_play[g_play_count].anchor = anchor; g_play[g_play_count].buttons = b; g_play[g_play_count].lx = x; g_play[g_play_count++].ly = y;
             }
             fclose(f);
-            printf("input replay: %d changes from %s\n", g_play_count, play);
-        } else if (play) printf("input replay: cannot open %s\n", play);
+        }
         if (!g_play_count) {
             g_rec = fopen(rec ? rec : "input_last.rec", "w");
             if (g_rec) fprintf(g_rec, "# a <anchor> <polls since the anchor> <buttons hex> <lx> <ly>   (see nnhid.c; replay with HL_PLAY=<this file>)\n");
@@ -331,8 +320,6 @@ static void record_or_replay(uint64_t *buttons, int *lx, int *ly) {
             int due = g_play[g_play_pos].anchor < 0 ? g_play[g_play_pos].poll <= rel
                     : g_anchor > g_play[g_play_pos].anchor || (g_anchor == g_play[g_play_pos].anchor && since >= g_play[g_play_pos].poll);
             if (!due) break;
-            if (g_play[g_play_pos].buttons || g_play[g_play_pos].lx || g_play[g_play_pos].ly)
-                printf("input replay: poll %lld (anchor %d + %lld) buttons %llx stick %d %d\n", g_rec_poll, g_anchor, since, (unsigned long long)g_play[g_play_pos].buttons, g_play[g_play_pos].lx, g_play[g_play_pos].ly);
             g_play_pos++;
         }
         if (g_play_pos > 0 && (g_play[g_play_pos - 1].anchor >= 0 || g_play[g_play_pos - 1].poll >= 0)) { *buttons = g_play[g_play_pos - 1].buttons; *lx = g_play[g_play_pos - 1].lx; *ly = g_play[g_play_pos - 1].ly; }
@@ -385,7 +372,7 @@ static int g_keyboard_player = -1;                           /* 0-based, -1 = no
 static uint32_t g_supported_styles = 0xffffffffu;            /* until SetSupportedNpadStyleSet */
 static uint32_t g_supported_ids[16];
 static int g_supported_id_count = -1;                        /* -1 = SetSupportedNpadIdType not called yet: all */
-static int g_hid_ready, g_touch_ready, g_label_layout;
+static int g_hid_ready, g_label_layout;
 static int g_sdl_pad, g_pad_test;                            /* SDL backend (nnpad_sdl.c; HL_PAD_BACKEND=xinput switches it off); self-test of it running */
 static struct { float v[4]; int set; } g_vib[8][2];
 static const float g_vib_default[4] = {0.0f, 160.0f, 0.0f, 320.0f};
@@ -455,7 +442,6 @@ static void hid_setup(void) {
     if (getenv("HL_XINPUT_SYNTH")) {
         g_x_synth = 1;
         x_get_state = synth_get_state; x_set_state = synth_set_state; x_get_caps = synth_get_caps;
-        printf("nn::hid: SYNTHETIC XInput pad on slot 0, driven by the input sequence (test aid; the sequence's keyboard path is off)\n");
     }
     static const char *const dlls[] = {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"};
     for (int i = 0; i < 3 && !x_get_state; i++) {
@@ -472,11 +458,8 @@ static void hid_setup(void) {
     /* default backend = SDL3 (nnpad_sdl.c, controllers.ini); HL_PAD_BACKEND=xinput keeps the older XInput path below, and is the fallback if SDL cannot start */
     if (!g_x_synth && !(backend && !_stricmp(backend, "xinput"))) {
         g_sdl_pad = nnpad_init();
-        if (g_sdl_pad) { g_keyboard_player = nnpad_keyboard_player(); printf("nn::hid: pads through SDL3; keyboard = player %d\n", g_keyboard_player + 1); return; }
-        printf("nn::hid: SDL could not start, falling back to XInput\n");
+        if (g_sdl_pad) { g_keyboard_player = nnpad_keyboard_player(); return; }
     }
-    printf("nn::hid: XInput %s; keyboard = player %d; buttons by %s\n", x_get_state ? "available" : "NOT available (no pads)",
-           g_keyboard_player + 1, g_label_layout ? "label" : "position");
 }
 
 static int devices_live(void) { return g_x_synth || g_pad_test || keyboard_ours(); }   /* same rule for pads and keyboard; a synthetic pad is always live */
@@ -488,7 +471,7 @@ static int x_present(int slot) {
     if (g_x[slot].present) {
         if (now != g_x[slot].read) {
             g_x[slot].read = now;
-            if (x_get_state((DWORD)slot, &g_x[slot].st) != 0) { g_x[slot].present = 0; g_x[slot].checked = now; printf("nn::hid: pad %d disconnected\n", slot + 1); }
+            if (x_get_state((DWORD)slot, &g_x[slot].st) != 0) { g_x[slot].present = 0; g_x[slot].checked = now; }
         }
     } else if (!g_x[slot].checked || now - g_x[slot].checked >= 1000) {
         g_x[slot].checked = now;
@@ -498,7 +481,6 @@ static int x_present(int slot) {
             g_x[slot].present = 1; g_x[slot].read = now; g_x[slot].dropped = 0;
             g_x[slot].wireless = x_get_caps && x_get_caps((DWORD)slot, 0, &caps) == 0 && (caps.flags & 0x0002);
             memset(&g_x[slot].sent, 0, sizeof g_x[slot].sent);
-            printf("nn::hid: pad %d connected (%s)\n", slot + 1, g_x[slot].wireless ? "wireless" : "wired");
         }
     }
     /* DisconnectNpad dropped the link: the pad comes back when one of its buttons is pressed, as on the console */
@@ -543,37 +525,19 @@ static int key_for(uint32_t id, int vk, int kbidx) {         /* vk = the fixed k
     return down;
 }
 
-/* Track V session 13, TEST ONLY: HL_SHOT_FIGHT=<n>[,<n>...] (ascending): a picture of fight frame n. The fight frames
- * are counted here, at player 1's pad poll, from the input mark "fight" on (with HL_DETERMINISTIC the number of the
- * first fighter's frame-line calls: fight_seq_ticks; without it one per poll). When the count reaches n the front end is
- * told (nvn_front_shot_fight); the next present the game queues is saved as fight_<n>.bmp by the renderer in use. */
-static void fight_shot_poll(int ticks) {
-    static int list[16], n = -1, next;
-    static long long ff;
-    void nvn_front_shot_fight(int frame);
-    if (n < 0) { const char *e = getenv("HL_SHOT_FIGHT"); n = 0; while (e && *e && n < 16) { list[n++] = atoi(e); e = strchr(e, ','); if (e) e++; } }
-    if (next >= n || !mark_seen("fight")) return;
-    ff += ticks;
-    if (ff >= list[next]) { printf("shot: fight frame %lld reached at poll %lld (wanted %d): the next queued present is saved\n", ff, (long long)g_seq_polls, list[next]); fflush(stdout); nvn_front_shot_fight(list[next]); next++; }
-}
-/* The mouse is no stick: with controllers.ini [keyboard] mouse_camera the cursor is held in the game window and Luigi
- * aims at it (lm3/runtime/debug_menu.c lm3_mouse_aim). */
-int nnpad_mouse_cfg(float *sens, int *invert);          /* nnpad_sdl.c */
+int nnpad_mouse_cam(void);
 int prompts_in_play(void);                             /* the game's prompts.c: no menu is open, the buttons stay as the game has them */
 void display_mouse_want(int on);                       /* display.c */
+int pcmenu_is_open(void);
 static void mouse_want(void) {
     static int want = -1;
-    float sens = 1.0f;
-    int inv = 0, on = keyboard_ours() && nnpad_mouse_cfg(&sens, &inv);
+    int on = keyboard_ours() && nnpad_mouse_cam() && !pcmenu_is_open();
     if (want != on) { want = on; display_mouse_want(on); }
 }
 static int g_used = -1;                                     /* the device player 1 used last: 0 pad, 1 keyboard / mouse, -1 none yet */
 int nnhid_pad_in_use(void) { return g_used == 0; }
 int nnhid_run_held(void) { return g_keyboard_player >= 0 && key_for((uint32_t)g_keyboard_player, 0, 25); }
-/* The keys that mean one thing while Luigi is played and another in menus, talk and cutscenes: BURST (Space) is ZL + ZR or
- * A, PLUS (Esc) is Plus or B, A (E) is A, the Strobulb, or X when there is something to use. What one is when it goes down it stays until both are let go: the Esc that pauses does not
- * also leave the pause menu. In a cutscene both are Minus, which skips it. */
-static int g_kb_test_play = -1;                          /* the self-test's answer for the game: 1 played, 0 not; -1 = ask the game */
+static int g_kb_test_play = -1;
 void nnhid_kb_test_play(int play) { g_kb_test_play = play; }
 static uint64_t kb_by_place(uint32_t id, uint64_t buttons) {
     int lm3_in_control(void), lm3_can_use(void), lm3_in_cutscene(void);      /* debug_menu.c */
@@ -586,7 +550,7 @@ static uint64_t kb_by_place(uint32_t id, uint64_t buttons) {
     held = a;
     if (use) buttons = (buttons & ~(1ull << BTN_A)) | 1ull << BTN_X;
     if (burst) buttons |= play ? 1ull << BTN_ZL | 1ull << BTN_ZR : 1ull << BTN_A;
-    if (skip && (burst || plus)) buttons = (buttons & ~(1ull << BTN_B | 1ull << BTN_PLUS)) | 1ull << BTN_MINUS;
+    if (skip && (burst || plus)) buttons = (buttons & ~(1ull << BTN_PLUS)) | 1ull << BTN_MINUS | (plus ? 1ull << BTN_B : 0);
     else if (plus) buttons = play ? (buttons & ~(1ull << BTN_B)) | 1ull << BTN_PLUS : (buttons & ~(1ull << BTN_PLUS)) | 1ull << BTN_B;
     return buttons;
 }
@@ -596,7 +560,7 @@ static void fill_pad(uint64_t out, uint32_t id, int style_is_fullkey) {
     if (id > 7 || !style_is_fullkey) return;                  /* every controller here is a full-key (Pro) controller */
     static long long l1_ticks;                               /* L1: fight-frame ticks seen at player 1's polls (HL_L1 report) */
     if (id == 0) { int nt = 1;
-                   fight_shot_poll(nt); if (mark_seen("fight")) l1_ticks += nt;
+                   if (mark_seen("fight")) l1_ticks += nt;
                    for (int n = nt; n > 0; n--) seq_tick(); }     /* S11: 1 per poll; HL_DETERMINISTIC in a fight: per fight frame (fighter_sdk\fighter_host.c) */
     if (!player_connected(id)) return;
     static const struct { int vk, bit; } map[] = {
@@ -678,7 +642,6 @@ static void fill_pad(uint64_t out, uint32_t id, int style_is_fullkey) {
         if (on < 0) on = getenv("HL_KBM_SCRIPT") != NULL;
         if (on && (int)id == g_keyboard_player && (buttons != lb || lx != ls[0] || ly != ls[1] || rx != ls[2] || ry != ls[3])) {
             lb = buttons; ls[0] = lx; ls[1] = ly; ls[2] = rx; ls[3] = ry;
-            printf("kbm: player %u buttons %llx left %d %d right %d %d\n", id + 1, (unsigned long long)buttons, lx, ly, rx, ry);
         }
     }
     if (id == 0) { void display_l1_poll(uint64_t buttons, long long fight_ticks, long long poll); display_l1_poll(buttons, l1_ticks, (long long)g_seq_polls); }      /* L1 (input latency): the time of player 1's poll, the press it saw */
@@ -704,7 +667,7 @@ static void hid_GetNpadStyleSet(Ctx *c) {   /* (const NpadIdType &) */
         static int on = -1, n; static uint64_t seen[64];
         if (on < 0) on = getenv("HL_HIDLOG") != NULL;
         if (on) { uint64_t k = ((uint64_t)id << 40) ^ (c->x[30] << 1) ^ (uint64_t)r; int i; for (i = 0; i < n; i++) if (seen[i] == k) break;
-            if (i == n && n < 64) { seen[n++] = k; printf("hidlog: GetNpadStyleSet(id %x) from %llx -> %d\n", id, (unsigned long long)c->x[30] - 4, r); } }
+            if (i == n && n < 64) { seen[n++] = k; } }
     }
     RET(r ? STYLE_FULLKEY : 0);
 }
@@ -755,7 +718,7 @@ static void hid_GetNpadState_FullKey(Ctx *c) {
         static int on = -1, n; static uint64_t last[8];
         uint32_t id = rd32(A1);
         if (on < 0) on = getenv("HL_HIDLOG") != NULL;
-        if (on && id < 8 && rd64(A0 + 8) != last[id] && n < 400) { n++; last[id] = rd64(A0 + 8); printf("hidlog: player %u buttons %llx (from %llx)\n", id + 1, (unsigned long long)last[id], (unsigned long long)c->x[30] - 4); }
+        if (on && id < 8 && rd64(A0 + 8) != last[id] && n < 400) { n++; last[id] = rd64(A0 + 8); }
     }
 }
 static void hid_GetNpadState_Other(Ctx *c) { fill_pad(A0, rd32(A1), 0); }
@@ -766,7 +729,7 @@ static void hid_GetPlayerLedPattern(Ctx *c) {               /* the console's pat
 }
 /* [sdk] 0x2398a0: per npad the service publishes a colour attribute (0 ok, 1 read error -> hid 603, 2 no such
  * controller -> hid 604) and two RGBA colours. A Pro Controller's own colours are body 2D2D2D, buttons E6E6E6. */
-static void hid_InitializeTouchScreen(Ctx *c) { (void)c; g_touch_ready = 1; }
+static void hid_InitializeTouchScreen(Ctx *c) { (void)c; }
 static void hid_GetTouchScreenState(Ctx *c) {               /* docked console: the screen is in the dock, no touch can arrive */
     memset((void *)(uintptr_t)A0, 0, 0x290);
     wr64(A0, (uint64_t)InterlockedIncrement64(&g_sampling));
@@ -1293,7 +1256,6 @@ static void hid_ShowControllerSupport(Ctx *c) {
         for (int id = 0; can_pick && id < 8; id++) pads += nnpad_present(id);
         if (!pick && pads >= 2) { pick = 1; nnpad_pick(1, NULL); }
         if (!pick && have >= need) break;
-        if (!shown) printf("nn::hid: ShowControllerSupport: %d controller(s) connected, the game asks for %d to %d: %s\n", have, need, max, pick ? "choosing the players" : "waiting for more");
         if (pick) {
             in = nnpad_pick(2, names);
             if (in > max) in = max;
@@ -1312,7 +1274,6 @@ static void hid_ShowControllerSupport(Ctx *c) {
     if (pick) nnpad_pick(back ? -1 : 0, NULL);
     if (shown) {
         pcmenu_debug_list("", NULL, -1, 0, NULL);
-        printf("nn::hid: ShowControllerSupport: %s\n", back ? "backed out (cancelled)" : pick ? "players chosen" : "enough controllers connected");
     }
     RET(back ? 0x183aca : 0);
 }

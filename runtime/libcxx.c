@@ -86,7 +86,6 @@ static void s_init(Str *s, const char *p, size_t n) { memset(s, 0, 24); s_assign
 /* For the other C++ runtime files (nncxxrt.c, nncxxlib.c): build / read guest std::string objects and
  * free buffers the game's inlined container code allocated. */
 void cxx_string_init(Ctx *c, uint64_t str, const char *p, size_t n) { Ctx *prev = t_ctx; t_ctx = c; s_init((Str *)(uintptr_t)str, p, n); t_ctx = prev; }
-void cxx_game_free(Ctx *c, uint64_t p) { Ctx *prev = t_ctx; t_ctx = c; sbuf_free((char *)(uintptr_t)p, "runtime"); t_ctx = prev; }
 
 static void str_to_string_int(Ctx *c) { t_ctx = c; char b[32]; int n = snprintf(b, sizeof b, "%d", (int)A0); s_init((Str *)(uintptr_t)c->x[8], b, (size_t)n); }
 static void str_to_string_uint(Ctx *c) { t_ctx = c; char b[32]; int n = snprintf(b, sizeof b, "%u", (unsigned)A0); s_init((Str *)(uintptr_t)c->x[8], b, (size_t)n); }

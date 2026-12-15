@@ -1,7 +1,7 @@
 // The instruction lifter: AArch64 -> C, one statement per instruction. Ported from ssbu-recomp's tools/lifter/recomp.py
-// (GPL-3.0, through B2recomp), writing byte for byte the C it wrote; the tests pin that output.
+// (GPL-3.0, through B2recomp), writing byte for byte the C it wrote. The tests pin that output.
 //
-// Every guest function becomes `void f_<addr>(Ctx *c)` working on a register context; guest memory is mapped at its
+// Every guest function becomes `void f_<addr>(Ctx *c)` working on a register context. Guest memory is mapped at its
 // real address, so guest pointers are host pointers.
 #pragma once
 #include "util.h"
@@ -17,7 +17,7 @@ struct Image {
     int64_t base = 0;
     size_t file_off = 0;
     int64_t text_size = 0;      // .text segment size (PT_LOAD[0] p_filesz), including any code-cave extension in trailing page padding
-    int64_t orig_text_size = 0; // original .text size (.text sh_size) before any code-cave extension; equals text_size when unextended
+    int64_t orig_text_size = 0; // original .text size (.text sh_size) before any code-cave extension. Equals text_size when unextended
     int64_t rela = 0, relasz = 0, jmprel = 0, pltrelsz = 0, symtab = 0, strtab = 0;
     std::unordered_map<int64_t, uint32_t> patches;  // instruction patches: address -> the word lifted instead of the binary's
     std::unordered_set<int64_t> fps_counters;       // the frame counters that move by the game time due (main's, as the patches: empty for a stand-in)
@@ -40,7 +40,6 @@ struct Image {
 // .text size (the first PT_LOAD) and the DYNAMIC tags (first value of each tag).
 std::pair<int64_t, std::unordered_map<int64_t, uint64_t>> layout(const Bytes& img);
 
-// the (wmask, tmask) of a bitmask immediate, or none when the encoding is not one
 std::optional<std::pair<uint64_t, uint64_t>> decode_bitmasks_opt(uint32_t n, uint32_t imms, uint32_t immr, uint32_t datasize);
 
 // The next function start after entry, capped at text_end (Env.extent).
@@ -73,12 +72,11 @@ struct Unimpl { std::string why; };
 struct Fn {
     int64_t entry, end;
     bool has_br = false;
-    // NZCV in the function's local `RcFlags fl` (the frame declares it from c->N..V; local_flags) instead of on Ctx:
+    // NZCV in the function's local `RcFlags fl` (the frame declares it from c->N..V, local_flags) instead of on Ctx:
     // written back before control leaves the function and read again after a call
     bool fl = false;
 
     Fn(int64_t e, int64_t z) : entry(e), end(z) {}
-    // throws Unimpl
     std::string lift(CallEnv& env, uint32_t w, int64_t pc);
 
 private:
@@ -110,4 +108,4 @@ std::pair<Lines, Bad> lift_lines(const Image& im, CallEnv& env, Fn& f, const OnU
 // For lift-words and the tests: the statement one word lifts to, with calls written as `f_<target>(c);`. -> (text, has_br)
 std::pair<std::string, bool> lift_word(uint32_t w, int64_t pc, int64_t entry, int64_t end);
 
-} // namespace hl::lifter
+}

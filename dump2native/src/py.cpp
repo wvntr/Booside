@@ -25,7 +25,7 @@ std::vector<char32_t> decode_utf8(const std::string& s) {
             if (!(j == 1 ? cont(k, lo, hi) : cont(k))) { ok = false; break; }
             v = (v << 6) | ((unsigned char)s[k] & 0x3F);
         }
-        if (!ok) { out.push_back(0xFFFD); i = k; continue; } // the lead and the continuation bytes seen: one replacement
+        if (!ok) { out.push_back(0xFFFD); i = k; continue; }
         out.push_back(v);
         i = k;
     }
@@ -109,7 +109,7 @@ std::string json_str(const std::string& s) {
 std::vector<std::string> splitlines(const std::string& s) {
     std::vector<std::string> out;
     std::string cur;
-    bool pending = false; // text since the last break
+    bool pending = false;
     auto cps = decode_utf8(s);
     for (size_t i = 0; i < cps.size(); i++) {
         char32_t c = cps[i];
@@ -148,7 +148,6 @@ std::optional<__int128> int0(const std::string& str) {
     if (digits.empty() || digits.front() == '_' || digits.back() == '_' || digits.find("__") != std::string::npos) return std::nullopt;
     std::string clean;
     for (char c : digits) if (c != '_') clean += c;
-    // Rust's from_str_radix, which the port copies: one more sign is accepted in front of the digits
     bool neg2 = false;
     size_t i = 0;
     if (!clean.empty() && (clean[0] == '-' || clean[0] == '+')) { neg2 = clean[0] == '-'; i = 1; }
@@ -159,7 +158,7 @@ std::optional<__int128> int0(const std::string& str) {
         char c = clean[i];
         int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'z' ? c - 'a' + 10 : 99;
         if (d >= radix) return std::nullopt;
-        if (v > (lim - 1 + (neg2 ? 1 : 0) - d) / radix) return std::nullopt; // would pass i128's range
+        if (v > (lim - 1 + (neg2 ? 1 : 0) - d) / radix) return std::nullopt;
         v = v * radix + d;
     }
     __int128 r = neg2 ? (__int128)(0 - v) : (__int128)v;
@@ -173,7 +172,7 @@ std::string fmt_g(double v, int p) {
     return buf;
 }
 
-} // namespace hl::py
+}
 
 namespace hl::py {
 
@@ -225,7 +224,7 @@ static char32_t lower_cp(char32_t c) {
     if (c < 0x80) return c >= 'A' && c <= 'Z' ? c + 32 : c;
     if (c >= 0xC0 && c <= 0xDE && c != 0xD7) return c + 32;
     if (c >= 0x100 && c <= 0x137) return c & 1 ? c : c + 1;
-    if (c == 0x130) return 'i'; // Rust writes i + U+0307; handled in to_lower
+    if (c == 0x130) return 'i';
     if (c >= 0x139 && c <= 0x148) return c & 1 ? c + 1 : c;
     if (c >= 0x14A && c <= 0x177) return c & 1 ? c : c + 1;
     if (c == 0x178) return 0xFF;
@@ -277,4 +276,4 @@ std::string to_upper(const std::string& s) {
     return o;
 }
 
-} // namespace hl::py
+}

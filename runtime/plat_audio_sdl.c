@@ -66,7 +66,7 @@ MMRESULT waveOutOpen(HWAVEOUT *out, UINT dev, const WAVEFORMATEX *f, DWORD_PTR c
     (void)dev; (void)inst;
     *out = NULL;
     if (f->wFormatTag != WAVE_FORMAT_PCM || f->wBitsPerSample != 16) return 32;   /* WAVERR_BADFORMAT: the runtime asks for 16-bit PCM only */
-    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) { printf("nn::audio: SDL audio cannot start: %s\n", SDL_GetError()); return MMSYSERR_NODRIVER; }
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) { return MMSYSERR_NODRIVER; }
     WaveOut *w = SDL_calloc(1, sizeof *w);
     if (!w) return 7;                                  /* MMSYSERR_NOMEM */
     w->event = (flags & CALLBACK_EVENT) ? (HANDLE)cb : NULL;
@@ -74,9 +74,8 @@ MMRESULT waveOutOpen(HWAVEOUT *out, UINT dev, const WAVEFORMATEX *f, DWORD_PTR c
     w->lock = SDL_CreateMutex();
     SDL_AudioSpec spec = { SDL_AUDIO_S16LE, f->nChannels, (int)f->nSamplesPerSec };
     w->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, pull, w);
-    if (!w->stream) { printf("nn::audio: no SDL playback device: %s\n", SDL_GetError()); SDL_DestroyMutex(w->lock); SDL_free(w); return MMSYSERR_NODRIVER; }
+    if (!w->stream) { SDL_DestroyMutex(w->lock); SDL_free(w); return MMSYSERR_NODRIVER; }
     SDL_ResumeAudioStreamDevice(w->stream);           /* waveOutOpen plays at once (SDL opens paused) */
-    printf("nn::audio: SDL audio %s, %d Hz, %d channels\n", SDL_GetCurrentAudioDriver(), spec.freq, spec.channels);
     *out = (HWAVEOUT)w;
     return MMSYSERR_NOERROR;
 }

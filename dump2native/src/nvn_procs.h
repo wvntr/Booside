@@ -1,5 +1,5 @@
 // Every NVN entry point of YOUR sdk by name, read from the sdk's own proc table, and what runtime/nvn_sdk.c's GPU
-// model points at (`dump2native nvn-procs` lists them). Nothing is hard-coded; Witch Time's docs/RE_NOTES.md "NVN" has the details.
+// model points at (`dump2native nvn-procs` lists them). Nothing is hard-coded, Witch Time's docs/RE_NOTES.md "NVN" has the details.
 #pragma once
 #include "lifter.h"
 #include <map>
@@ -14,7 +14,7 @@ struct Rel {
     std::optional<int64_t> get(int64_t k) const;
 };
 
-// name -> sdk offset of every NVN entry point; throws Error when the sdk has no proc table
+// name -> sdk offset of every NVN entry point. Throws Error when the sdk has no proc table
 std::map<std::string, int64_t> procs(const Bytes& d);
 
 // `dump2native nvn-procs`: "addr <offset> <name>" per name (every entry point when none is given), for lm3/lifter/sdklift_roots.txt
@@ -28,4 +28,4 @@ int64_t vtable(const Bytes& d, const std::string& typeinfo_name);
 // What nvn_sdk.c's device model points at, by key.
 std::map<std::string, int64_t> gpu_model(const Bytes& d);
 
-} // namespace hl::nvn
+}

@@ -493,4 +493,4 @@ void gen(const fs::path& sdk_elf, const fs::path& roots_file, const fs::path& ge
     write_text(gen_dir / "sdklift_report.txt", r);
 }
 
-} // namespace hl::sdklift
+}

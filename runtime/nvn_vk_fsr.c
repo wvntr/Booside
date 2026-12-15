@@ -264,7 +264,7 @@ static float fsr_ratio(int mode) {
     return k[mode];
 }
 static int fsr_hdr(const VTex *vt) { return vt->fmt == VK_FORMAT_B10G11R11_UFLOAT_PACK32 || vt->fmt == VK_FORMAT_R16G16B16A16_SFLOAT; }
-static void fsr_off(const char *why) { if (F.ok >= 0) printf("nvn_vk_fsr: FSR is off: %s\n", why); F.ok = -1; game_fsr_w = game_fsr_h = 0; }
+static void fsr_off(const char *why) { F.ok = -1; game_fsr_w = game_fsr_h = 0; }
 
 static VkImageView fsr_view(VTex *vt, int lvl0, int nlvl) {
     VView *n = calloc(1, sizeof *n);
@@ -332,7 +332,6 @@ static const char *fsr_unable(void) {               /* what the device lacks for
 static int fsr_setup(void) {                       /* render thread, once: samplers, the uniform ring, the 9 pipelines */
     const char *why = fsr_unable();
     if (why) { fsr_off(why); return 0; }
-    LONG64 t0 = tk();
     for (int i = 0; i < 2; i++) {
         VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         si.magFilter = si.minFilter = i ? VK_FILTER_LINEAR : VK_FILTER_NEAREST; si.mipmapMode = i ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -372,14 +371,13 @@ static int fsr_setup(void) {                       /* render thread, once: sampl
         if (r != VK_SUCCESS) { fsr_off("vkCreateComputePipelines failed"); return 0; }
     }
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-    printf("nvn_vk_fsr: FSR 3.1.4 ready (9 compute pipelines, %.0f ms)\n", (double)(tk() - t0) * 1000.0 / (double)fq.QuadPart);
     F.ok = 1;
     return 1;
 }
 
 static int fsr_mv_on(void); static void fsr_mv_dump(Tex *depth, VTex *vd, int w, int h);      /* motion vectors, step 3 (below) */
 static void fsr_resize(int w, int h, int uw, int uh, VkFormat col) {      /* the scene's and the output's sizes: every resource made again, history reset */
-    LONG64 t0 = tk(); int made = 0, lut_new = 0;
+    int lut_new = 0;
     F.blit =!fmt_supported(col, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT);
     for (int i = 0; i < FI_N; i++) {
         int s = k_fi[i].size, lvl = s == 5 && (F.luw != uw || F.luh != uh), iw = s == 0 ? w : s == 4 ? uw : s == 1 ? w / 2 : s == 3 ? 128 : lvl ? F.luw : 1, ih = s == 0 ? h : s == 4 ? uh : s == 1 ? h / 2 : lvl ? F.luh : 1, lv = 1;
@@ -388,7 +386,7 @@ static void fsr_resize(int w, int h, int uw, int uh, VkFormat col) {      /* the
         VTex *o = F.img[i].vt;
         if (o && o->w == iw && o->h == ih && o->levels == lv && o->fmt == f) continue;      /* [issue 245] kept: at a resolution level of the game only the scene-size images change (fsr_run clears them all) */
         if (o) vt_garbage(o);
-        made++; if (i == FI_LUT) lut_new = 1;
+        if (i == FI_LUT) lut_new = 1;
         int stg = i == FI_MV && fsr_mv_on() ? 3
                 : (i == FI_OUT || i == FI_SHARP || i == FI_LVL) && fmt_supported(f, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) ? 3
                 : i != FI_LUT;
@@ -408,7 +406,6 @@ static void fsr_resize(int w, int h, int uw, int uh, VkFormat col) {      /* the
     }
     F.w = w; F.h = h; F.uw = uw; F.uh = uh; F.fresh = 1;
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-    printf("nvn_vk_fsr: resources for %dx%d, output %dx%d (%s): %d of %d images made, %.1f ms\n", w, h, uw, uh, F.blit ? "RGBA16F, blitted" : "in the scene's format", made, (int)FI_N, (double)(tk() - t0) * 1000.0 / (double)fq.QuadPart);
 }
 
 static void fsr_clear(int i, float v0, float v1, uint32_t u0) {
@@ -551,9 +548,6 @@ static void fsr_run(Tex *col, Tex *depth, int fx) {
         float dot = fl > 0 && pl > 0 ? (fwd[0] * F.prev_fwd[0] + fwd[1] * F.prev_fwd[1] + fwd[2] * F.prev_fwd[2]) / (fl * pl) : 1.0f;
         float dx = pos[0] - F.prev_pos[0], dy = pos[1] - F.prev_pos[1], dz = pos[2] - F.prev_pos[2];
         cut = dot < 0.9f || dx * dx + dy * dy + dz * dz > 25.0f;      /* shortcut: a camera cut is guessed (25 degrees or 5 units in a frame); a game signal would be exact */
-        if (cut && F.ran == F.frame - 1 && (F.why[2] < 8 || F.why[2] % 600 == 0))      /* [moonriver] issue 42: the log says what tripped it: a camera that moves like this in play resets all the time */
-            printf("nvn_vk_fsr: camera cut guessed at run %lld: turned %.1f degrees (limit 25.8), moved %.2f units (limit 5)\n", (long long)F.runs,
-                   (double)(acosf(dot > 1.0f ? 1.0f : dot < -1.0f ? -1.0f : dot) * 57.29578f), (double)sqrtf(dx * dx + dy * dy + dz * dz));
     }
     int reset = F.fresh || !F.have_prev || F.ran != F.frame - 1 || cut;
     if (reset) F.why[F.fresh || !F.have_prev ? 0 : F.ran != F.frame - 1 ? 1 : 2]++;      /* [moonriver] issue 42: new images, a frame without a run before this one, a camera cut guessed */
@@ -677,11 +671,7 @@ static void fsr_run(Tex *col, Tex *depth, int fx) {
         vkCmdCopyImage(R.cmd, fo->img, VK_IMAGE_LAYOUT_GENERAL, vc->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
     }
     game_fsr_w = w; game_fsr_h = h;
-    if (F.runs++ == 0) printf("nvn_vk_fsr: first run at %dx%d to %dx%d (%d jitter phases) before a %s draw, jitter %.3f, %.3f px\n", w, h, uw, uh, game_fsr_phases,
-                              (fx == FX_TAA_T0 || fx == FX_TAA_T1) ? "TAA" : fx == FX_DOWN ? "bloom downsample" : "tonemap",
-                              (double)F.k.jitterOffset[0], (double)F.k.jitterOffset[1]);
-    else if (F.runs % 1800 == 0) printf("nvn_vk_fsr: %lld runs, %lld history resets (%lld new images, %lld after a frame without a run, %lld camera cuts guessed), %lld tonemaps without FSR, jitter %.3f, %.3f px\n",
-                                      (long long)F.runs, (long long)F.resets, (long long)F.why[0], (long long)F.why[1], (long long)F.why[2], (long long)F.missed, (double)F.k.jitterOffset[0], (double)F.k.jitterOffset[1]);
+    if (F.runs++ == 0) {}
 }
 
 /* ---- issue 118, step 2: the dither. The depth pre-pass of fading objects (near the camera, LOD cross-fades: ZMap_*, 492 stages)
@@ -707,12 +697,11 @@ static VkImageView fsr_dither_view(int s, unsigned u, Tex *t, VTex *vt, const Vi
         if (R.ncol) return NULL;                   /* learnt only from a depth-only draw */
         if (g_nfd == 4) {                          /* full: the slot of a texture the game has finalised */
             for (i = 0; i < 4 && !g_fd[i].t->dead; i++) ;
-            if (i == 4) { static int said; if (!said++) printf("nvn_vk_fsr: a fifth dither pattern is left as the game has it\n"); return NULL; }
+            if (i == 4) { return NULL; }
             for (int k = 0; k < FSR_DN; k++) if (g_fd[i].ph[k]) vt_garbage(g_fd[i].ph[k]);
             memset(&g_fd[i], 0, sizeof g_fd[i]);
         } else i = g_nfd++;
         g_fd[i].t = t;
-        printf("nvn_vk_fsr: dither pattern %d: a 64 x 64 texture (format 0x%x) read at unit 14 by the depth pre-pass\n", i + 1, t->b.format);
     }
     {   /* TEST ONLY: HL_FSR_DITHER=0 keeps the game's fixed pattern; =alt: fixed in every other 30 frames (an A/B in one run) */
         static int mode = -1;
@@ -741,7 +730,7 @@ static VkImageView fsr_dither_view(int s, unsigned u, Tex *t, VTex *vt, const Vi
         memcpy(px, m.map, sizeof px);
         vkDestroyBuffer(V.device, b, NULL); vmem_free(m);
         cmd_begin();
-        if (!fsr_dither_is_pattern(px)) { printf("nvn_vk_fsr: dither pattern %d is not the game's kind (R 1 .. 254, G = 255 - R): left as it is\n", i + 1); return NULL; }
+        if (!fsr_dither_is_pattern(px)) { return NULL; }
         for (int k = 0; k < FSR_DN; k++) {
             fsr_dither_phase(px, ph, k);
             c.bufferOffset = ring_raw_host(ph, sizeof ph);      /* (may submit: before the commands that use it) */
@@ -760,7 +749,6 @@ static VkImageView fsr_dither_view(int s, unsigned u, Tex *t, VTex *vt, const Vi
             d->view[k] = n->view;
         }
         fsr_barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-        printf("nvn_vk_fsr: dither pattern %d: %d phases made\n", i + 1, FSR_DN);
     }
     return d->ph[0] ? d->view[fsr_dither_phase_of(F.frame)] : NULL;
 }
@@ -838,38 +826,42 @@ static int fsr_reads_vt(VStage *fs, Tex *want_t, VTex *want_vt) {      /* the fr
 
 /* nvn_vk_draw.c draw_prepare, before its textures: notes the scene's draws (depth and camera), runs FSR at the first draw that
  * reads the finished scene (LM3's AAPostProcess TAA pass, or bloom downsample / tonemap as fallback) */
-static int fsr_scene_draw(Tex *c, Tex *d) {         /* a draw of the scene (opaque or transparent) */
+static int fsr_scene_draw(Tex *c, Tex *d) {
     if (!(c && d && !c->dead && !d->dead && c->vk && d->vk && c->b.width == d->b.width && c->b.height == d->b.height && c->b.width >= 640 && !wintex_is(c))) return 0;
     VTex *vc = c->vk, *vd = d->vk;
     return fsr_hdr(vc) && (vd->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && vc->samples == 1 && vd->samples == 1;
 }
-/* The scene's depth under the cursor, for the mouse aim (lm3/runtime/debug_menu.c): at each frame's end the row of
- * texels the cursor is on goes to a mapped buffer.
- * shortcut: read without a fence, so it is a frame or two old; a ring with fences if the exact frame ever matters */
 int display_cursor_ndc(float *x, float *y);          /* display.c */
 static struct { Tex *tex; LONG64 frame; VkBuffer buf; VMem mem; volatile LONG fmt, n, at; } g_cd;
 #define CD_ROW 8192
+#define CD_SIDE 4
+#define CD_ROWS (2 * CD_SIDE + 1)
 static void cursor_depth(void) {
     float x, y;
     VTex *vd = g_cd.tex && g_cd.frame == F.frame && !g_cd.tex->dead ? g_cd.tex->vk : NULL;
     if (!vd || vd->w > CD_ROW || !display_cursor_ndc(&x, &y) || fabsf(x) > 1.0f || fabsf(y) > 1.0f) { g_cd.fmt = 0; return; }
-    if (!g_cd.buf) g_cd.buf = vbuf_new(CD_ROW * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &g_cd.mem);
-    VkBufferImageCopy c; memset(&c, 0, sizeof c);
-    c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT; c.imageSubresource.layerCount = 1; c.imageExtent.width = (uint32_t)vd->w; c.imageExtent.height = c.imageExtent.depth = 1;
-    c.imageOffset.y = (int)((0.5f - y * 0.5f) * (float)(vd->h - 1));
+    if (!g_cd.buf) g_cd.buf = vbuf_new(CD_ROW * 4 * CD_ROWS, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &g_cd.mem);
+    VkBufferImageCopy c[CD_ROWS]; memset(c, 0, sizeof c);
+    for (int i = 0; i < CD_ROWS; i++) {
+        int line = (int)((0.5f - y * 0.5f) * (float)(vd->h - 1)) - (i - CD_SIDE) * vd->h / 90;
+        c[i].bufferOffset = (VkDeviceSize)i * CD_ROW * 4;
+        c[i].imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT; c[i].imageSubresource.layerCount = 1; c[i].imageExtent.width = (uint32_t)vd->w; c[i].imageExtent.height = c[i].imageExtent.depth = 1;
+        c[i].imageOffset.y = line < 0 ? 0 : line >= vd->h ? vd->h - 1 : line;
+    }
     pass_end(); cmd_begin();
     vt_layout(vd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    vkCmdCopyImageToBuffer(R.cmd, vd->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_cd.buf, 1, &c);
+    vkCmdCopyImageToBuffer(R.cmd, vd->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_cd.buf, CD_ROWS, c);
     fsr_barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_HOST_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
     g_cd.n = (LONG)vd->w; g_cd.at = (LONG)((x * 0.5f + 0.5f) * (float)(vd->w - 1));
     g_cd.fmt = (LONG)vd->fmt;
 }
-int nvn_vk_cursor_row(int *at) { *at = (int)g_cd.at; return g_cd.fmt ? (int)g_cd.n : 0; }      /* any thread; the row's texels and which is under the cursor; 0 = not known */
-int nvn_vk_row_depth(int i, float *d) {              /* 0 near .. 1 far; 0 = not known */
+int nvn_vk_cursor_row(int *at) { *at = (int)g_cd.at; return g_cd.fmt ? (int)g_cd.n : 0; }
+int nvn_vk_row_depth(int row, int i, float *d) {
     LONG fmt = g_cd.fmt;
-    if (!fmt || i < 0 || i >= g_cd.n) return 0;
-    if (fmt == VK_FORMAT_D16_UNORM) { *d = (float)((volatile uint16_t *)g_cd.mem.map)[i] / 65535.0f; return *d > 0.0f; }
-    uint32_t v = ((volatile uint32_t *)g_cd.mem.map)[i];
+    if (!fmt || i < 0 || i >= g_cd.n || row < -CD_SIDE || row > CD_SIDE) return 0;
+    const volatile uint8_t *line = (const volatile uint8_t *)g_cd.mem.map + (size_t)(row + CD_SIDE) * CD_ROW * 4;
+    if (fmt == VK_FORMAT_D16_UNORM) { *d = (float)((const volatile uint16_t *)line)[i] / 65535.0f; return *d > 0.0f; }
+    uint32_t v = ((const volatile uint32_t *)line)[i];
     if (fmt == VK_FORMAT_D24_UNORM_S8_UINT || fmt == VK_FORMAT_X8_D24_UNORM_PACK32) *d = (float)(v & 0xffffff) / 16777215.0f;
     else memcpy(d, &v, 4);
     return *d > 0.0f && *d <= 1.0f;
@@ -1227,7 +1219,6 @@ static void fsr_mv_dump(Tex *depth, VTex *vd, int w, int h) {
         if (f) { fwrite(m[k].map, 4, (size_t)w * h, f); fclose(f); }
         vkDestroyBuffer(V.device, b[k], NULL); vmem_free(m[k]);
     }
-    printf("nvn_vk_fsr: TEST: motion vectors of frame %lld written (%dx%d, %d velocity draws)\n", (long long)F.frame, w, h, drawn);
     cmd_begin();
 }
 /* TEST ONLY: nvn_vk_draw.c draw_prepare, after the vertex streams */
@@ -1266,8 +1257,6 @@ static void fsr_present(void) {
         memset(F.img, 0, sizeof F.img); F.w = F.h = 0;
     }
     if (g_mvlog.on > 0) {
-        if (F.frame % 300 == 0) printf("nvn_vk_fsr: motion blocks, frame %lld: %d pre-pass draws, %d blocks: %d with last frame's bytes (%d of them changed), %d the game named no slot for, %d whose slot was not drawn last frame; %d draws with a vertex stream from a compute buffer, %d whose vertex stage reads a storage buffer; velocity pass: %d draws, %d pipelines so far (%.1f ms in all, %d stages without)\n",
-                                       (long long)F.frame, g_mvlog.draws, g_mvlog.blocks, g_mvlog.paired, g_mvlog.moved, g_mvlog.unnamed, g_mvlog.gone, g_mvlog.cb_draws, g_mvlog.ssbo_draws, g_mvlog.replayed, g_mvd.pipes, g_mvd.pipe_ms, g_mvd.bad);
         g_mvlog.draws = g_mvlog.blocks = g_mvlog.paired = g_mvlog.unnamed = g_mvlog.gone = g_mvlog.moved = g_mvlog.cb_draws = g_mvlog.ssbo_draws = g_mvlog.replayed = 0;
     }
     dlss_present(); fsr4_present(); xess_present(); rt_present();

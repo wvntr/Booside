@@ -18,7 +18,7 @@ using std::format;
 using json = nlohmann::ordered_json;
 using compile::tail;
 
-// the runtime's sources, without the player's tables; on Linux also the POSIX platform layer (POSIX_SOURCES)
+// the runtime's sources, without the player's tables. On Linux also the POSIX platform layer (POSIX_SOURCES)
 static const std::vector<std::string> HOST_SOURCES = {
     "hostrt.c", "boot.c", "nnsdk.c", "libcxx.c", "os_threads.c", "nvn_stub.c", "nvn_gl.c", "nvn_vk.c", "mx_translate.c", "tex_decode.c", "tex_pack.c", "nnfs.c", "clib.c",
     "nntime.c", "nnhid.c", "nnpad_sdl.c", "display.c", "nnpl.c", "nnfontll.c", "nnmovie.c", "nnmisc.c", "nnaudio.c", "plat_audio_sdl.c", "nnmovie_mf.c", "nniostream.c",
@@ -34,7 +34,7 @@ static const std::vector<std::string> MAC_LIBS = {"-lSDL3", "-framework", "OpenG
 // Windows: SDL3, FFmpeg (movies), and the system's libraries (Media Foundation for the album's clips, waveOut)
 static const std::vector<std::string> WIN_LIBS = {"-lSDL3", "-lavformat", "-lavcodec", "-lswscale", "-lswresample", "-lavutil", "-luser32", "-lgdi32", "-lwinmm", "-lsynchronization", "-lmfplat",
                                                   "-lmfreadwrite", "-lmfuuid", "-lole32", "-lshlwapi", "-lopengl32", "-lws2_32", "-ladvapi32", "-luuid"};
-// the shader compiler shim's glslang: the system's shared libraries; DUMP2NATIVE_GLSLANG_LIBS replaces it (CI: a static glslang)
+// the shader compiler shim's glslang: the system's shared libraries, DUMP2NATIVE_GLSLANG_LIBS replaces it (CI: a static glslang)
 static const char* const GLSLANG_LIBS = "-lglslang -lglslang-default-resource-limits";
 // what game.dll exports to booside-runtime.exe (runtime/split, gen/sdkdata.c, gen/sdklift_gen.c, game_shim_eh.c): the
 // functions, then the data. A name the runtime uses and this list lacks fails the runtime's link (CI), not the player's.
@@ -50,7 +50,7 @@ static const std::vector<std::string> GAME_EXPORT_DATA = {
 // the UCRT's import library (mingw-w64's), which game.dll links against on the player's PC
 static const char* const UCRT_IMPLIB = "libucrtbase.a";
 
-// what `dump2native runtime` makes (with the libraries it was linked against copied beside it beforehand); the .o and .a
+// what `dump2native runtime` makes (with the libraries it was linked against copied beside it beforehand). The .o and .a
 // files are inputs of the player's link, not copied into build/
 static std::vector<std::string> runtime_files(Target t) {
     switch (t) {
@@ -156,8 +156,8 @@ struct Clang {
         return out;
     }
 
-    // the compiler's own helper routines (128-bit division, conversions; on Windows the stack probe) for game.so, which
-    // links no C library: clang's compiler-rt builtins, else the libgcc.a it finds; none when it has neither
+    // the compiler's own helper routines (128-bit division, conversions, on Windows the stack probe) for game.so, which
+    // links no C library: clang's compiler-rt builtins, else the libgcc.a it finds. None when it has neither
     std::optional<std::string> builtins() const {
         for (const Strs& args : {Strs{"--rtlib=compiler-rt", "-print-libgcc-file-name"}, Strs{"-print-libgcc-file-name"}}) {
             RunResult r = run_args(args);
@@ -292,7 +292,7 @@ void build_runtime_windows(const fs::path& repo, const Clang& cl, const std::vec
     r = cl.run_args(a);
     log(format("booside-runtime.exe: link exit {}", r.code.value_or(-1)));
     if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 6000); throw Error("booside-runtime.exe did not link"); }
-    // 5. the shader compiler shim, which the program loads beside it; DUMP2NATIVE_GLSLANG_LIBS: a static glslang (CI)
+    // 5. the shader compiler shim, which the program loads beside it, DUMP2NATIVE_GLSLANG_LIBS: a static glslang (CI)
     fs::path dll = out / "hl_glslang.dll";
     make_way(dll);
     a = {"-shared", "-O2", "-w", "-I", s(rt), s(rt / "vk_glslang_shim.c")};
@@ -329,14 +329,13 @@ void build_runtime(const fs::path& repo, const std::string& clang, Target t, con
     if (!is_windows(t)) add(flags, {"-I", s(rt / "posix")});
     if (is_macos(t)) add(flags, {"-I", s(rt / "macos")}); // what glibc and Mesa have and macOS lacks (malloc.h, GL/gl.h)
     add(flags, {"-O2", "-g", "-Wno-everything", "-fno-strict-aliasing"});
-    add(flags, {"-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"}); // pcmenu_ui.cpp: no C++ library to link
+    add(flags, {"-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"});
     add(flags, cpu_flags(t));
     add(flags, lib_dirs(t));
     if (is_windows(t)) flags.push_back("-gcodeview"); // debug information in a PDB beside the program (crash addresses -> source)
     fs::path game_rt = layout::game(repo) / "runtime";
     for (const fs::path& d : {rt / "split", rt, game_rt, rt / "gen_static", install_inc}) add(flags, {"-I", s(d)});
     add(flags, {"-Dfn_table=(*game_fn_table_p)", "-Dfn_table_count=(*game_fn_table_count_p)", "-Ddyn_syms=(*game_dyn_syms_p)", "-Ddyn_sym_count=(*game_dyn_sym_count_p)"});
-    // the version in the window's title and the log: the release's name, else the build number (how many commits there are)
     {
         const char* v = std::getenv("HL_VERSION");
         std::string ver = v ? v : "";
@@ -346,11 +345,11 @@ void build_runtime(const fs::path& repo, const std::string& clang, Target t, con
             try {
                 RunResult n = run(g);
                 if (n.code == std::optional<int>(0)) ver = py::trim(n.out);
-            } catch (const Error&) {}                    // no git here: no number
+            } catch (const Error&) {}
         }
         if (!ver.empty() && std::all_of(ver.begin(), ver.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-'; })) flags.push_back("-DHL_VERSION=\"" + ver + "\"");
     }
-    if (is_windows(t)) add(flags, {"-D_WIN32_WINNT=0x0A00", "-Werror=unknown-attributes"}); // mingw-w64 defaults to Windows 7; every thread-local must stay one (finding 100)
+    if (is_windows(t)) add(flags, {"-D_WIN32_WINNT=0x0A00", "-Werror=unknown-attributes"}); // mingw-w64 defaults to Windows 7. Every thread-local must stay one (finding 100)
     else add(flags, {"-D_GNU_SOURCE", "-fPIC", "-D__declspec(x)=", "-D__stdcall=", "-D__cdecl="});
     add(flags, {"-Werror=implicit-function-declaration", "-Werror=incompatible-function-pointer-types", "-Werror=int-conversion"});
     auto t0 = std::chrono::steady_clock::now();
@@ -392,15 +391,15 @@ void build_runtime(const fs::path& repo, const std::string& clang, Target t, con
     log(format("libhotelluigi.so: link exit {}", r.code.value_or(-1)));
     if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 6000); throw Error("libhotelluigi.so did not link"); }
 
-    // 4. booside-runtime: the same runtime as a program of its own (the launcher starts it when it cannot load the
-    // library); what libhotelluigi.so needs from game.so is resolved when it runs
+    // 4. booside-runtime: the same runtime as a program of its own (on Linux a stub for the
+    // library). What libhotelluigi.so needs from game.so is resolved when it runs
     fs::path exe = out / "booside-runtime";
     a = {"-fuse-ld=lld", "-g", s(rt / "hl_main.c"), s(host), "-Xlinker", "-rpath=$ORIGIN", "-Xlinker", "--allow-shlib-undefined", "-o", s(exe)};
     r = cl.run_args(a);
     log(format("booside-runtime: link exit {}", r.code.value_or(-1)));
     if (r.code != std::optional<int>(0)) { fail_log(log, r.out, 3000); throw Error("booside-runtime did not link"); }
 
-    // 5. the shader compiler shim; LoadLibraryA("hl_glslang.dll") opens it beside the program
+    // 5. the shader compiler shim, LoadLibraryA("hl_glslang.dll") opens it beside the program
     fs::path so = out / "libhl_glslang.so";
     a = {"-shared", "-fPIC", "-O2", "-w", "-D_GNU_SOURCE", "-D__declspec(x)=", "-I", s(rt / "posix"), "-I", s(rt), s(rt / "vk_glslang_shim.c")};
     for (auto& w : py::split_whitespace(glslang_libs())) a.push_back(w);
@@ -461,7 +460,7 @@ void link_game(const fs::path& repo, const std::string& clang, Target t, const c
     if (is_windows(t) && make_way(dll)) log(format("{}: the old one is in use (a booside-runtime.exe still running?), moved to old/", name));
     auto t1 = std::chrono::steady_clock::now();
     Strs a;
-    if (is_macos(t)) // with libSystem (Apple's linker wants it in every library); the rest is looked up when the game starts
+    if (is_macos(t)) // with libSystem (Apple's linker wants it in every library). The rest is looked up when the game starts
         a = {"-shared", "-Xlinker", "-undefined", "-Xlinker", "dynamic_lookup", "-Xlinker", "-install_name", "-Xlinker", "@rpath/game.dylib"};
     else a = {"-shared", "-nostdlib", "-fuse-ld=lld"};
     if (t == Target::Linux) {
@@ -672,4 +671,4 @@ std::vector<std::string> prebuilt_missing(const fs::path& repo) {
 #endif
 }
 
-} // namespace hl::link
+}

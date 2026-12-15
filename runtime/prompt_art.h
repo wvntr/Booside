@@ -1,5 +1,5 @@
 /* The pictures of the button prompts, drawn from plain shapes on a CELL x CELL cell, SS x SS subsamples per texel: 1 inside.
- * The game's font pages (lm3/runtime/prompts.c) and the launcher's footer (launcher/src/ui_render.cpp) use them. C and C++. */
+ * Used by the game's font pages (lm3/runtime/prompts.c). */
 #pragma once
 #include <math.h>
 #include <stdint.h>

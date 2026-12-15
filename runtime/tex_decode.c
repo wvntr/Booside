@@ -809,31 +809,6 @@ static inline int astc_partition_of(const AstcPart *P, int x, int y) {
     if (c >= d) return 2;
     return 3;
 }
-/* The same function written as in the specification (2D: z = 0); tex_test checks the two agree. */
-int tex_astc_partition_reference(int seed, int x, int y, int count, int small_block) {
-    uint32_t rnum;
-    int s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, sh1, sh2, sh3, a, b, c, d, z = 0;
-    if (count == 1) return 0;
-    if (small_block) { x <<= 1; y <<= 1; }
-    seed += (count - 1) * 1024;
-    rnum = astc_hash52((uint32_t)seed);
-    s1 = rnum & 15; s2 = (rnum >> 4) & 15; s3 = (rnum >> 8) & 15; s4 = (rnum >> 12) & 15; s5 = (rnum >> 16) & 15; s6 = (rnum >> 20) & 15;
-    s7 = (rnum >> 24) & 15; s8 = (rnum >> 28) & 15; s9 = (rnum >> 18) & 15; s10 = (rnum >> 22) & 15; s11 = (rnum >> 26) & 15; s12 = ((rnum >> 30) | (rnum << 2)) & 15;
-    s1 *= s1; s2 *= s2; s3 *= s3; s4 *= s4; s5 *= s5; s6 *= s6; s7 *= s7; s8 *= s8; s9 *= s9; s10 *= s10; s11 *= s11; s12 *= s12;
-    if (seed & 1) { sh1 = (seed & 2) ? 4 : 5; sh2 = count == 3 ? 6 : 5; } else { sh1 = count == 3 ? 6 : 5; sh2 = (seed & 2) ? 4 : 5; }
-    sh3 = (seed & 0x10) ? sh1 : sh2;
-    s1 >>= sh1; s2 >>= sh2; s3 >>= sh1; s4 >>= sh2; s5 >>= sh1; s6 >>= sh2; s7 >>= sh1; s8 >>= sh2; s9 >>= sh3; s10 >>= sh3; s11 >>= sh3; s12 >>= sh3;
-    a = (s1 * x + s2 * y + s11 * z + (int)(rnum >> 14)) & 0x3F;
-    b = (s3 * x + s4 * y + s12 * z + (int)(rnum >> 10)) & 0x3F;
-    c = (s5 * x + s6 * y + s9 * z + (int)(rnum >> 6)) & 0x3F;
-    d = (s7 * x + s8 * y + s10 * z + (int)(rnum >> 2)) & 0x3F;
-    if (count < 4) d = 0;
-    if (count < 3) c = 0;
-    if (a >= b && a >= c && a >= d) return 0;
-    if (b >= c && b >= d) return 1;
-    if (c >= d) return 2;
-    return 3;
-}
 
 static inline int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 static void bit_transfer_signed(int *a, int *b) {
@@ -1188,10 +1163,9 @@ int tex_decode_rgba8(int nf, const void *src, int w, int h, uint8_t *dst) {
     wb = (w + f->bw - 1) / f->bw; hb = (h + f->bh - 1) / f->bh;
     static int alog = -1, nalog;                          /* TEST ONLY: HL_ASTC_LOG=1: each image with blocks the decoder rejects (format, size, count, the first block) */
     if (alog < 0) alog = getenv("HL_ASTC_LOG") != NULL;
-    unsigned bad0 = tex_astc_bad_blocks;
     const uint8_t *first_bad = NULL;
     const uint8_t *first_nonzero = NULL;
-    int first_idx = -1, last_idx = -1, nzero = 0;
+    int first_idx = -1;
     for (by = 0; by < hb; by++)
         for (bx = 0; bx < wb; bx++) {
             const uint8_t *blk = (const uint8_t *)src + ((size_t)by * wb + bx) * f->bpb;
@@ -1204,7 +1178,7 @@ int tex_decode_rgba8(int nf, const void *src, int w, int h, uint8_t *dst) {
                     for (int i = 0; i < 16; i++) z &= blk[i] == 0;
                     if (!first_bad) first_bad = blk;
                     if (first_idx < 0) first_idx = idx;
-                    last_idx = idx; nzero += z; if (!z && !first_nonzero) first_nonzero = blk;
+                    if (!z && !first_nonzero) first_nonzero = blk;
                     tex_astc_bad_blocks = b0;
                 }
             }
@@ -1237,9 +1211,7 @@ int tex_decode_rgba8(int nf, const void *src, int w, int h, uint8_t *dst) {
         }
     }
     if (alog && first_bad && nalog++ < 60) {
-        printf("tex_decode: TEST: %s %dx%d (%dx%d blocks): %u rejected, %d of them all zero, block indices %d..%d; the first non-zero one: ", f->name, w, h, wb, hb, tex_astc_bad_blocks - bad0, nzero, first_idx, last_idx);
-        for (int i = 0; first_nonzero && i < 16; i++) printf("%02x", first_nonzero[i]);
-        printf("\n");
+        for (int i = 0; first_nonzero && i < 16; i++) {}
     }
     return 0;
 }

@@ -76,16 +76,13 @@ static void load_font(unsigned type) {
         size_t size = 0;
         snprintf(path, MAX_PATH, "%s\\%s.ttf", dir, font_files[type]);
         uint8_t *data = read_file(path, &size);
-        if (data && !is_sfnt(data)) { printf("nn::pl: %s is no TrueType font: not used\n", path); _aligned_free(data); data = NULL; }
-        if (data) printf("nn::pl: shared font %u loaded (%s, %zu bytes)\n", type, path, size);
+        if (data && !is_sfnt(data)) { _aligned_free(data); data = NULL; }
         if (!data) {
             snprintf(path, MAX_PATH, "%s\\%s.bfttf", dir, font_files[type]);
             if ((data = read_file(path, &size)) && !(size = decode_bfttf(data, size))) {
-                printf("nn::pl: %s does not decode to a font: not used\n", path);
                 _aligned_free(data);
                 data = NULL;
             }
-            if (data) printf("nn::pl: shared font %u loaded (%s, decoded: %zu bytes)\n", type, path, size);
         }
         if (!data) {                                      /* a console always has its fonts: a real font stands in, never "size 0" */
 #ifdef _WIN32
@@ -120,9 +117,6 @@ static void load_font(unsigned type) {
                 if (t != type && g_fonts[t].data && !strcmp(g_fonts[t].path, path)) data = g_fonts[t].data, size = g_fonts[t].size;
             if (path[0] && !data) data = read_file(path, &size);
 #endif
-            if (data)
-                printf("nn::pl: shared font %u (%s.ttf or .bfttf) NOT FOUND in %s: STAND-IN %s (%zu bytes), a font of this PC: "
-                       "the game's system text looks different from the console's\n", type, font_files[type], dir, path, size);
         }
         g_fonts[type].data = data;
         g_fonts[type].size = size;

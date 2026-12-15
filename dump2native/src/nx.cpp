@@ -94,7 +94,7 @@ void xts_decrypt(const uint8_t* key, uint8_t* data, size_t n, size_t sector_size
     for (size_t s = 0, idx = 0; s < n; s += sector_size, idx++) {
         size_t len = std::min(sector_size, n - s);
         uint8_t t[16] = {};
-        for (int i = 0; i < 8; i++) t[15 - i] = (uint8_t)((uint64_t)idx >> (8 * i)); // the sector number, big-endian u128
+        for (int i = 0; i < 8; i++) t[15 - i] = (uint8_t)((uint64_t)idx >> (8 * i));
         k2.encrypt_block(t);
         for (size_t o = 0; o + 16 <= len; o += 16) {
             uint8_t* b = data + s + o;
@@ -115,7 +115,6 @@ void xts_decrypt(const uint8_t* key, uint8_t* data, size_t n, size_t sector_size
 namespace {
 
 // ---------------------------------------------------------------------------------------------- storages
-// the package file: reads are positional and one at a time (the decryption is what runs on all threads)
 struct PFile {
     std::ifstream f;
     std::mutex mu;
@@ -386,7 +385,7 @@ void cnmt_versions(const Nca& nca, std::unordered_map<std::string, uint32_t>& ou
     } catch (const std::exception&) {}
 }
 
-// the base and/or update program NCAs of a package (merged .nsp/.xci packages carry both; DLC/control/manual NCAs are skipped)
+// the base and/or update program NCAs of a package (merged .nsp/.xci packages carry both, DLC/control/manual NCAs are skipped)
 struct Programs { std::optional<Nca> base, patch; };
 
 Programs package_programs(const fs::path& path, const Keys& keys) {
@@ -429,7 +428,6 @@ Programs package_programs(const fs::path& path, const Keys& keys) {
         }
     }
     Programs r;
-    // max_by_key keeps the last of equal keys
     for (auto& b : bases) if (!r.base || b.size() >= r.base->size()) r.base = b;
     if (!patches.empty()) {
         std::vector<std::pair<std::string, Nca>> matching;
@@ -450,7 +448,6 @@ Programs package_programs(const fs::path& path, const Keys& keys) {
 }
 
 // ---------------------------------------------------------------------------------------------- RomFS
-// a path from a package is a label tree, never a way out of the output folder
 bool safe_component(const std::string& c) { return !c.empty() && c != "." && c != ".." && c.find_first_of("\\:") == std::string::npos; }
 
 void write_out(const Storage& s, uint64_t at, uint64_t size, const fs::path& to) {
@@ -599,4 +596,4 @@ void unpack(const fs::path& game, const std::optional<fs::path>& update, const f
     });
 }
 
-} // namespace hl::nx
+}

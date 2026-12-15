@@ -156,7 +156,6 @@ void lm3_presence_tick(Ctx *c) {
         snprintf(json, sizeof json, "{\"v\":1,\"client_id\":\"%s\"}", id);
         if (!ipc_open()) return;
         if (!ipc_frame(0, json)) { ipc_close(); return; }
-        printf("lm3: Discord Rich Presence: connected\n");
         sent[0] = 0;
     }
     if (!strcmp(what, sent)) return;

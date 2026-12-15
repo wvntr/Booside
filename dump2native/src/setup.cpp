@@ -42,29 +42,27 @@ static const Strs REDO_ON_UPDATE = {"tables", "lift", "compile", "link", "check"
 static const Strs ENCRYPTED = {".nsp", ".xci", ".nca", ".nsz", ".xcz"};
 
 struct Lib { const char *what, *header, *libs; };
-// the system libraries the link step uses when it builds the runtime: (what, a header the runtime includes, linker flags)
+
 static const std::vector<Lib> SYSTEM_LIBS = {{"SDL3", "SDL3/SDL.h", "-lSDL3"},
                                              {"Vulkan headers", "vulkan/vulkan.h", ""},
                                              {"glslang", "glslang/Include/glslang_c_interface.h", "-lglslang -lglslang-default-resource-limits"},
                                              {"FFmpeg", "libavformat/avformat.h", "-lavformat -lavcodec -lswscale -lswresample -lavutil"},
                                              {"OpenGL", "", "-lGL"}};
-// the same on macOS (Homebrew: sdl3 vulkan-headers glslang spirv-tools ffmpeg; OpenGL is the system's framework)
 static const std::vector<Lib> MACOS_LIBS = {{"SPIRV-Tools", "spirv-tools/libspirv.h", "-lSPIRV-Tools-opt -lSPIRV-Tools"},
                                             {"SDL3", "SDL3/SDL.h", "-lSDL3"},
                                             {"Vulkan headers", "vulkan/vulkan.h", ""},
                                             {"glslang", "glslang/Include/glslang_c_interface.h", "-lglslang -lglslang-default-resource-limits"},
                                             {"FFmpeg", "libavformat/avformat.h", "-lavformat -lavcodec -lswscale -lswresample -lavutil"},
                                             {"OpenGL", "", "-framework OpenGL"}};
-// the same on Windows (llvm-mingw has the system's own; SDL3, the Vulkan headers, glslang and FFmpeg come with the developer's)
 static const std::vector<Lib> WINDOWS_LIBS = {{"SDL3", "SDL3/SDL.h", "-lSDL3"},
                                               {"Vulkan headers", "vulkan/vulkan.h", ""},
                                               {"glslang", "glslang/Include/glslang_c_interface.h", "-lglslang -lglslang-default-resource-limits"},
                                               {"FFmpeg", "libavformat/avformat.h", "-lavformat -lavcodec -lswscale -lswresample -lavutil"}};
 
 static const char* const USAGE =
-    "usage: dump2native setup [--dump <folder> | --dump <game.nup> [--update <update.nup>] | --dump <game.xci|nsp> [--update <update.nsp>] --keys <prod.keys> [--title-keys <title.keys>]] [--jobs N] [--only <step> | --from <step>] [--status] [--accept-modified] [--move-dump]\n"
-    "                     [--accept-licenses <nvidia,amd,intel>] [--mods <folder>] [--llvm <folder>] [--repo <folder>] [--data <folder>: everything it writes goes there]\n"
-    "steps: deps verify convert mods tables lift compile link text check (dump2native/README.md, \"Steps\", describes them)";
+    "Usage: dump2native setup [--dump <folder> | --dump <game.nup> [--update <update.nup>] | --dump <game.xci|nsp> [--update <update.nsp>] --keys <prod.keys> [--title-keys <title.keys>]] [--jobs N] [--only <step> | --from <step>] [--status] [--accept-modified] [--move-dump]\n"
+    "                     [--accept-licenses <nvidia,amd,intel>] [--mods <folder>] [--llvm <folder>] [--repo <folder>] [--data <folder> stuff it writes]\n"
+    "Steps: deps verify convert mods tables lift compile link text check (dump2native/README.md and \"Steps\" can explain them better)";
 
 static void say(const std::string& msg) {
     std::puts(msg.c_str());
@@ -96,7 +94,7 @@ Args parse(const std::vector<std::string>& args) {
         auto val = [&]() -> std::string {
             if (inline_v) return *inline_v;
             if (i + 1 < args.size()) return args[++i];
-            throw Error(format("argument {}: expected one argument", k));
+            throw Error(format("Arg {}: expected one argument", k));
         };
         auto path_opt = [&]() -> std::optional<std::string> { std::string v = val(); if (v.empty()) return std::nullopt; return abspath(v); }; // empty: not given (a mounted AppImage's cwd changes each start, #184)
         if (k == "--dump") a.dump = val();
@@ -107,11 +105,11 @@ Args parse(const std::vector<std::string>& args) {
             std::string v = val();
             char* end = nullptr;
             long n = std::strtol(v.c_str(), &end, 10);
-            if (v.empty() || *end) throw Error("argument --jobs: invalid int value");
+            if (v.empty() || *end) throw Error(format("Arg {}: invalid integer", k));
             a.jobs = (size_t)std::max<long>(n, 0);
         } else if (k == "--only" || k == "--from") {
             std::string v = val();
-            if (!in(STEPS, v)) throw Error(format("argument {}: invalid choice: '{}' (choose from {})", k, v, join(STEPS, ", ")));
+            if (!in(STEPS, v)) throw Error(format("Arg {}: invalid choice: '{}' (choose from {})", k, v, join(STEPS, ", ")));
             if (k == "--only") a.only = v; else a.from = v;
         } else if (k == "--status") a.status = true;
         else if (k == "--accept-modified") a.accept_modified = true;
@@ -123,8 +121,8 @@ Args parse(const std::vector<std::string>& args) {
         else if (k == "--repo") a.repo = val();
         else if (k == "--toolchain") {
             std::string v = val();
-            if (v != target_name(host_target())) throw Error(format("--toolchain {}: dump2native builds for this system ({})", v, target_name(host_target())));
-        } else throw Error("unrecognized arguments: " + k);
+            if (v != target_name(host_target())) throw Error(format("Arg {}, dump2native builds for this system ({})", k, target_name(host_target())));
+        } else throw Error(format("Invalid args: {}", k));
     }
     return a;
 }
@@ -222,7 +220,7 @@ struct Ctx {
         if (!state.contains("done") || !state["done"].is_object()) state["done"] = json::object();
         return state["done"];
     }
-    // a step's work with its output in build/logs/<step>.log; a failure says where to look, with the log's end
+
     std::string logged(const std::string& step, const std::function<void(const compile::Log&)>& f) const {
         std::error_code ec;
         fs::create_directories(logs, ec);
@@ -238,7 +236,7 @@ struct Ctx {
             file << e.what() << "\n";
             written += e.what();
             double secs = std::chrono::duration<double>(steady_clock::now() - t0).count();
-            throw Error(format("{} failed after {}; see {}\n{}", step, fmt_secs(secs), s(path), compile::tail(written, 1500)));
+            throw Error(format("{} failed after {}, see {}\n{}", step, fmt_secs(secs), s(path), compile::tail(written, 1500)));
         }
         return written;
     }
@@ -257,7 +255,7 @@ void put_env(const char* k, const std::string& v) {
 #endif
 }
 
-// ---------------------------------------------------------------------------------------------- steps
+// steps
 void step_deps(Ctx& cx) {
     Target t = host_target();
     std::string clang_exe = exe_name("clang");
@@ -266,7 +264,7 @@ void step_deps(Ctx& cx) {
     std::string clang;
     if (cx.a.llvm) {
         fs::path p = utf8_path(abspath(*cx.a.llvm));
-        if (!fs::exists(p / "bin" / clang_exe, ec)) throw Error(format("--llvm {}: there is no bin/{} in it", *cx.a.llvm, clang_exe));
+        if (!fs::exists(p / "bin" / clang_exe, ec)) throw Error(format("--llvm {}, no bin/{}", *cx.a.llvm, clang_exe));
         put_env("LLVM_ROOT", s(p));
         clang = s(p / "bin" / clang_exe);
     } else if (fs::exists(bundled, ec)) {
@@ -283,9 +281,9 @@ void step_deps(Ctx& cx) {
         clang = compile::find_clang(cx.root());
     }
     if (!fs::exists(utf8_path(clang), ec) && !which(clang)) {
-        throw Error(is_windows(t) ? "clang not found: a release has it in deps\\llvm; a checkout needs llvm-mingw (--llvm <folder>, README)"
-                    : is_macos(t) ? "clang not found: install Apple's Command Line Tools (xcode-select --install)"
-                                  : "clang not found on PATH (install clang and lld from your distribution)");
+        throw Error(is_windows(t) ? "Clang not found."
+                    : is_macos(t) ? "Clang not found. Install it from Apple's Command Line Tools by using 'xcode-select --install'"
+                                  : "Clang not found on PATH.");
     }
     json tools = json::object();
     tools["TOOLCHAIN"] = target_name(t);
@@ -308,18 +306,18 @@ void step_deps(Ctx& cx) {
         std::string gl = game_lib(t);
         c.arg("-o").arg(s(probe / ("t." + gl.substr(gl.rfind('.') + 1))));
         RunResult r = run(c, 120);
-        if (r.code != std::optional<int>(0)) throw Error("the compiler cannot build a library with the lld linker (the bundled one is deps/llvm)\n" + compile::tail(lossy(r.out), 800));
+        if (r.code != std::optional<int>(0)) throw Error("The compiler cannot build a library with the lld linker (the bundled one is deps/llvm)\n" + compile::tail(lossy(r.out), 800));
         say("  compiler builds the game's library: ok");
         auto missing = link::prebuilt_missing(cx.root());
         if (!missing.empty()) {
             if (is_windows(t)) {
                 bool mf = std::any_of(missing.begin(), missing.end(), [](const std::string& d) { return py::to_lower(d).rfind("mf", 0) == 0; });
-                throw Error(format("the game needs these DLLs, which this PC does not have: {}{} (README, \"Build (Windows)\")", join(missing, ", "),
-                                   mf ? ". The MF ones are Media Foundation, which Windows N editions get from Microsoft's Media Feature Pack" : ""));
+                throw Error(format("The game needs some DLLs but your PC does not have: {}{}", join(missing, ", "),
+                                   mf ? ". This can happen if you're using the Windows 'N' Edition, you can solve this by installing the Media Feature Pack." : ""));
             }
-            throw Error(format("the game needs these libraries, which are not installed: {}. Install them from your distribution (README, \"Build (Linux)\")", join(missing, ", ")));
+            throw Error(format("The game needs some libraries but they aren't installed: {}.", join(missing, ", ")));
         }
-        say("  runtime: prebuilt, its libraries are installed");
+        say("  Runtime prebuilt and libs are installed correctly.");
     } else {
         fs::path src = probe / "p.c", exe = probe / exe_name("p");
         std::string code = "#include <stdio.h>\nint main(void){puts(\"ok\");return 0;}\n";
@@ -330,12 +328,12 @@ void step_deps(Ctx& cx) {
             RunResult r = run(c);
             if (r.code != std::optional<int>(0)) return compile::tail(lossy(r.out), 800);
             RunResult r2 = run(Command(s(exe)));
-            if (py::trim(lossy(r2.out)) != "ok") return std::string("the program did not print ok");
+            if (py::trim(lossy(r2.out)) != "ok") return std::string("not ok");
             return std::nullopt;
         };
         const char* os = is_windows(t) ? "Windows" : is_macos(t) ? "macOS" : "Linux";
-        if (auto e = build_run({})) throw Error(format("the compiler cannot build and run a {} program\n{}", os, *e));
-        if (auto e = build_run(linker(t))) throw Error(format("clang works, but not with the lld linker: install lld (ld.lld) from your distribution\n{}", *e));
+        if (auto e = build_run({})) throw Error(format("The compiler cannot build and run a {} program\n{}", os, *e));
+        if (auto e = build_run(linker(t))) throw Error(format("CLang works, but not with the lld linker, you'll need to install lld (ld.lld)\n{}", *e));
         say(format("  compiler builds and runs a {} program: ok", os));
         if (!std::getenv("DUMP2NATIVE_SKIP_LIB_CHECK")) {
             Strs missing;
@@ -356,11 +354,11 @@ void step_deps(Ctx& cx) {
                 }
             }
             if (!missing.empty()) {
-                if (is_windows(t)) throw Error(format("the development files of these libraries are missing: {}. Name their folders in CPATH and LIBRARY_PATH (README, \"Build (Windows)\")", join(missing, "; ")));
-                if (is_macos(t)) throw Error(format("the development files of these libraries are missing: {}. Install them with Homebrew (README, \"Build (macOS)\")", join(missing, "; ")));
-                throw Error(format("the development files of these libraries are missing: {}. Install them from your distribution (README, \"Build (Linux)\")", join(missing, "; ")));
+                if (is_windows(t)) throw Error(format("The development files of these libraries are missing: {}.", join(missing, "; ")));
+                if (is_macos(t)) throw Error(format("The development files of these libraries are missing: {}.", join(missing, "; ")));
+                throw Error(format("Development files of these libraries are missing: {}.", join(missing, "; ")));
             }
-            say(is_windows(t) ? "  SDL3, Vulkan headers, glslang: ok" : "  SDL3, Vulkan headers, glslang, FFmpeg, OpenGL: ok");
+            say(is_windows(t) ? "  SDL3, Vulkan headers, glslang: ok" : "  SDL3, Vulkan headers, glslang, FFmpeg, OpenGL ok");
         }
     }
     cx.clang = clang;
@@ -404,14 +402,14 @@ fs::path dump_folder(const Ctx& cx, const std::string& dump) {
     return fs::is_regular_file(utf8_path(dump), ec) ? cx.build / "dump" : utf8_path(dump);
 }
 
-// a package and its update to build/dump/exefs and romfs, with the player's keys (nx.h); from scratch each time, so a
+// a package and its update to build/dump/exefs and romfs, with the player's keys (nx.h). From scratch each time, so a
 // run that was cut off never leaves half a dump behind for the checks below
 void unpack(const Ctx& cx, const std::string& package, const std::string& out) {
     std::optional<std::string> update_nup;
     if (cx.a.update && nup::is_nup(*cx.a.update)) update_nup = cx.a.update;
     std::error_code ec;
     if (nup::is_nup(package)) {
-        // unencrypted (nup.h): no keys; the update is the .nup's own, or a second .nup's
+        // unencrypted (nup.h): no keys. The update is the .nup's own, or a second .nup's
         if (cx.a.update && !update_nup)
             throw Error(format("{} is an update package, which needs the game's .xci or .nsp to be applied: with a .nup game, give the update as a .nup too (--update <update.nup>), or a .nup with the game and its update in one", *cx.a.update));
         fs::remove_all(utf8_path(out), ec);
@@ -528,7 +526,7 @@ void step_verify(Ctx& cx) {
         throw Error(format("the dump differs from the supported version, {} (above). Fix it, or run again with --accept-modified to continue at your own risk (mods are not blocked, but are unsupported).", game::VERSION));
     cx.state["dump"] = given;
     cx.state["update"] = cx.a.update ? json(*cx.a.update) : json(nullptr);
-    cx.state["keys"] = cx.a.keys ? json(*cx.a.keys) : json(nullptr); // the path only: the launcher fills its box with it again
+    cx.state["keys"] = cx.a.keys ? json(*cx.a.keys) : json(nullptr); // the path only
     say(format("  exefs and romfs match the supported version: {} ({} RomFS files)", game::VERSION, m.count));
 }
 
@@ -668,7 +666,7 @@ void step_convert(Ctx& cx) {
         catch (const Error& e) { throw Error(format("{}: NSO segment hash mismatch or conversion error: corrupt or modified file\n{}", name, e.what())); }
         say(format("  {} -> targets/exefs/{}.elf, segment hashes ok", name, name));
     }
-    // the game, the launcher and the run scripts read targets/romfs and targets/sysdata/fonts
+    // the game reads targets/romfs and targets/sysdata/fonts
     if (!mv) say("  copying the game data into targets/ (--move-dump moves it instead)");
     say(format("  targets/romfs: {}", place_folder(cx.targets / "romfs", utf8_path(dump) / "romfs", mv)));
     fs::path fonts = utf8_path(dump) / "sysdata" / "fonts";
@@ -712,7 +710,7 @@ void step_mods(Ctx& cx) {
     }
     std::error_code ec;
     if (!fs::is_regular_file(nso_p, ec) || !fs::is_regular_file(elf, ec)) throw Error("targets/exefs/main / main.elf are missing: run convert first");
-    auto settings = pchtxt::read_settings(layout::data_root(cx.root()) / "config" / "mods.ini"); // the launcher's Mods window switches
+    auto settings = pchtxt::read_settings(layout::data_root(cx.root()) / "config" / "mods.ini");
     auto rel = [&](const fs::path& f) { fs::path r = f.lexically_relative(folder_p); return path_utf8(r.empty() ? f : r); };
     Strs off;
     for (auto& f : files) if (!pchtxt::file_on(rel(f), settings)) off.push_back(pchtxt::rel_key(rel(f)));
@@ -906,12 +904,11 @@ int main(const std::vector<std::string>& argv) {
         }
         return 0;
     }
-    // the launcher's licence ticks: optional, so a failed download is a warning and the build goes on
+    // the accepted licences: optional, so a failed download is a warning and the build goes on
     if (!cx.a.accept_licenses.empty()) {
         try { runtimes::fetch(layout::data_root(utf8_path(repo)), cx.a.accept_licenses, say); }
         catch (const Error&) {
-            // the launcher's --prepare matches this line's start (launcher/src/build_runner.cpp BuildRunner::line)
-            say("runtimes: not downloaded (above), the build goes on; the game runs FSR 3.1 in its place. Prepare again to retry.");
+            say("runtimes: not downloaded (above), the build goes on and the game runs FSR 3.1 in its place. Build again to retry.");
         }
     }
     if (cx.a.dump) {
@@ -932,7 +929,7 @@ int main(const std::vector<std::string>& argv) {
         auto it = std::find(STEPS.begin(), STEPS.end(), *cx.a.from);
         for (; it != STEPS.end(); ++it) cx.done().erase(*it);
     }
-    // a convert marked done whose files are gone converts again; what the later steps made from them still stands
+    // a convert marked done whose files are gone converts again. What the later steps made from them still stands
     if (cx.done().contains("convert") && convert_lost(cx.targets)) cx.done().erase("convert");
     // a link marked done whose files are gone (deleted, or made by an older Hotel Luigi under other names) links again
     if (cx.done().contains("link")) {
@@ -984,4 +981,4 @@ int main(const std::vector<std::string>& argv) {
     return 0;
 }
 
-} // namespace hl::setup
+}

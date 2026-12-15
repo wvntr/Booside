@@ -138,7 +138,7 @@ static struct {
     int hdr;                              /* the swapchain's output: 0 SDR (format), 1 HDR10, 2 scRGB (nvn_vk_draw.c hdr_*) */
     VkImageView views[16];                /* HDR: the swapchain images' views (the HDR pass draws into them) */
 } V;
-const char *nvn_vk_gpu_name(void) { return V.props.deviceName; }      /* display.c: the window's title; "" until the device is chosen */
+const char *nvn_vk_gpu_name(void) { return V.props.deviceName; }
 static volatile LONG64 g_vk_frames, g_vk_recreated, g_vk_skipped, g_vk_errors, g_vk_messages, g_vk_missing_calls;
 static int g_vk_missing_warn = -1;
 
@@ -166,7 +166,7 @@ static void vk_fatal(const char *what, VkResult r) {
 /* A call that may fail while running (present path): counted, reported a few times, the frame goes on. */
 static int vk_ok(const char *what, VkResult r) {
     if (r == VK_SUCCESS) return 1;
-    if (InterlockedIncrement64(&g_vk_errors) <= 20) { printf("nvn_vk: %s: %s\n", what, vk_result_name(r)); fflush(stdout); }
+    if (InterlockedIncrement64(&g_vk_errors) <= 20) { }
     return 0;
 }
 
@@ -183,8 +183,6 @@ void nvn_vk_missing(const char *what) {
     }
     for (int i = 0; i < nseen; i++) if (seen[i] == what) return;
     if (nseen < 64) seen[nseen++] = what;
-    printf("nvn_vk: NOT IMPLEMENTED (HL_VK_MISSING=warn: skipped, the picture is not the game's): %s\n", what);
-    fflush(stdout);
 }
 
 /* [Recomps#1] parameter types as in PFN_vkDebugUtilsMessengerCallbackEXT (was VkFlags, VkFlags): clang >= 16 rejects the
@@ -197,8 +195,7 @@ static SRWLOCK g_vuid_lock = SRWLOCK_INIT;
 static void vk_validation_summary(void) {
     if (!g_nvuid) return;
     for (int i = 0; i < g_nvuid; i++) for (int j = i + 1; j < g_nvuid; j++) if (g_vuid[j].n > g_vuid[i].n) { char t[sizeof g_vuid[0]]; memcpy(t, &g_vuid[i], sizeof t); memcpy(&g_vuid[i], &g_vuid[j], sizeof t); memcpy(&g_vuid[j], t, sizeof t); }
-    printf("vk-validation summary: %d message ids, %lld messages\n", g_nvuid, (long long)g_vk_messages);
-    for (int i = 0; i < g_nvuid; i++) printf("vk-validation summary: %8lld %s %s\n", (long long)g_vuid[i].n, g_vuid[i].error ? "error  " : "warning", g_vuid[i].name);
+    for (int i = 0; i < g_nvuid; i++) {}
 }
 static VkBool32 VKAPI_PTR vk_debug_cb(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types, const VkDebugUtilsMessengerCallbackDataEXT *data, void *user) {
     (void)types; (void)user;
@@ -211,10 +208,6 @@ static VkBool32 VKAPI_PTR vk_debug_cb(VkDebugUtilsMessageSeverityFlagBitsEXT sev
     if (k == g_nvuid && g_nvuid < 512) { snprintf(g_vuid[k].name, sizeof g_vuid[k].name, "%s", id); g_vuid[k].error = (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0; g_nvuid++; }
     if (k < 512) seen = ++g_vuid[k].n;
     ReleaseSRWLockExclusive(&g_vuid_lock);
-    if (seen <= 3)
-        printf("vk-validation: %s: %s: %s\n", severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? "error" : "warning", data && data->pMessageIdName ? data->pMessageIdName : "?",
-               data && data->pMessage ? data->pMessage : "");
-    fflush(stdout);
     return VK_FALSE;
 }
 
@@ -282,13 +275,10 @@ static int swapchain_create(void) {
     V.image_count = 16;
     r = vkGetSwapchainImagesKHR(V.device, V.swapchain, &V.image_count, V.images);
     if (r != VK_SUCCESS && r != VK_INCOMPLETE) vk_fatal("vkGetSwapchainImagesKHR", r);
-    uint32_t prev_w = V.extent.width, prev_h = V.extent.height;
     V.extent = ext;
     V.win_w = have_rc ? (uint32_t)rc.right : ext.width;
     V.win_h = have_rc ? (uint32_t)rc.bottom : ext.height;
     V.hdr = hdr;
-    if (prev_w && (prev_w != ext.width || prev_h != ext.height))
-        printf("nvn_vk: swapchain resized %ux%u -> %ux%u\n", (unsigned)prev_w, (unsigned)prev_h, (unsigned)ext.width, (unsigned)ext.height);
     if (hdr) hdr_views(1);
     return 1;
 }
@@ -314,19 +304,12 @@ static void present_mode_pick(void) {
     if (!want && gfx_options()->present && gfx_options()->present < 4) {      /* 4 display, 5 auto: mailbox, the tick comes from display.c (session 14) */       /* track O: vsync = on | off | mailbox in graphics.ini (the environment switch wins) */
         static const char *const k_opt[4] = {NULL, "fifo", "immediate", "mailbox"};
         want = k_opt[gfx_options()->present & 3];
-        printf("nvn_vk: graphics.ini vsync = %s: present mode %s asked for\n", gfx_options()->present == 1 ? "on" : gfx_options()->present == 2 ? "off" : "mailbox", want);
     }
     if (want) {
         int m = -1;
         for (int i = 0; i < 4; i++) if (!strcmp(want, k_mode[i])) m = i;
         if (m >= 0 && have[m]) V.mode = m;
-        else printf("nvn_vk: HL_VK_PRESENT=%s is %s: using %s\n", want, m < 0 ? "not a mode (immediate, mailbox, fifo, fifo_relaxed)" : "not offered by the surface", k_mode[V.mode]);
     }
-    if (V.mode == VK_PRESENT_MODE_FIFO_KHR && !want)
-        printf("nvn_vk: the GPU offers no mailbox present mode%s: FIFO (a frame waits for the next vblank: no tearing) instead of immediate; vsync = off asks for immediate\n",
-               getenv("HL_VK_NOMAILBOX") && atoi(getenv("HL_VK_NOMAILBOX")) ? " (HL_VK_NOMAILBOX=1, a test)" : "");
-    else if (V.mode == VK_PRESENT_MODE_FIFO_KHR || V.mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR)
-        printf("nvn_vk: present mode %s: the display's own refresh now also holds the presents (a second clock next to display.c's)\n", k_mode[V.mode]);
 }
 /* ---------------------------------------------------------------- start */
 static void *vk_sym(const char *name) {
@@ -395,7 +378,7 @@ int nvn_vk_init(void *hwnd) {
         r = vkEnumerateInstanceLayerProperties(&nlp, lp);
         for (uint32_t i = 0; (r == VK_SUCCESS || r == VK_INCOMPLETE) && i < nlp; i++) found |= !strcmp(lp[i].layerName, "VK_LAYER_KHRONOS_validation");
         if (found && has_name(iext, niext, "VK_EXT_debug_utils")) { layers[nlayers++] = "VK_LAYER_KHRONOS_validation"; exts[next++] = "VK_EXT_debug_utils"; }
-        else { V.validate = 0; printf("nvn_vk: HL_VK_VALIDATE=1 but VK_LAYER_KHRONOS_validation is not installed on this PC (%u layers known to the loader): running WITHOUT validation\n", (unsigned)nlp); }
+        else { V.validate = 0; }
     }
     VkApplicationInfo app;
     memset(&app, 0, sizeof app);
@@ -418,7 +401,6 @@ int nvn_vk_init(void *hwnd) {
         mi.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
         mi.pfnUserCallback = vk_debug_cb;
         if (vkCreateDebugUtilsMessengerEXT) { r = vkCreateDebugUtilsMessengerEXT(V.instance, &mi, NULL, &V.messenger); if (r != VK_SUCCESS) vk_fatal("vkCreateDebugUtilsMessengerEXT", r); }
-        printf("nvn_vk: validation layer on (VK_LAYER_KHRONOS_validation); messages are printed as vk-validation:\n");
     }
 
 #ifdef _WIN32
@@ -453,7 +435,6 @@ int nvn_vk_init(void *hwnd) {
             _strlwr(name); _strlwr(w);
             if (strstr(name, w)) forced = (int)i;
         }
-        printf("nvn_vk: graphics.ini gpu = %s: %s\n", want, forced >= 0 ? "taken as the device with that number / the first device with that name" : "no device has that name, the preferred one is used");
     }
     for (uint32_t i = 0; i < ngpu; i++) {
         VkPhysicalDeviceProperties p;
@@ -467,7 +448,6 @@ int nvn_vk_init(void *hwnd) {
             if ((q[k].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) != (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) continue;
             if (vkGetPhysicalDeviceSurfaceSupportKHR(gpus[i], k, V.surface, &can) == VK_SUCCESS && can) family = (int)k;
         }
-        static const char *const k_type[5] = {"other", "integrated GPU", "discrete GPU", "virtual GPU", "CPU"};
         int type = p.deviceType >= 0 && p.deviceType <= 4 ? p.deviceType : 0;
         int usable = family >= 0 && p.apiVersion >= VK_API_VERSION_1_3;
         int score = !usable ? -1 : type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 6 : type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 4 : type == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 2 : 0;
@@ -480,12 +460,9 @@ int nvn_vk_init(void *hwnd) {
             if (props2) { props2(gpus[i], &p2); if (drv.driverID == VK_DRIVER_ID_MOLTENVK) score++; }
         }
 #endif
-        printf("nvn_vk: device %u: %s (%s, vendor 0x%04x device 0x%04x), Vulkan %u.%u.%u, driver 0x%08x%s\n", (unsigned)i, p.deviceName, k_type[type], p.vendorID, p.deviceID,
-               VK_API_VERSION_MAJOR(p.apiVersion), VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion), p.driverVersion,
-               family < 0 ? " - cannot present to the window with a graphics + compute queue" : p.apiVersion < VK_API_VERSION_1_3 ? " - below Vulkan 1.3" : "");
         if (forced >= 0 ? (int)i == forced && usable : score > best_score) { best = (int)i; best_score = score; best_family = (uint32_t)family; }
     }
-    if (best < 0) { console_log('E', "Gpu Vulkan", "No graphics card with Vulkan 1.3"); printf("nvn_vk: no usable Vulkan 1.3 device%s\n", forced >= 0 ? " (HL_VK_DEVICE names one that is not usable)" : ""); fflush(stdout); ExitProcess(5); }
+    if (best < 0) { console_log('E', "GPU Vulkan", "No usable device with Vulkan 1.3"); printf("nvn_vk: no usable Vulkan 1.3 device%s\n", forced >= 0 ? " (HL_VK_DEVICE names one that is not usable)" : ""); fflush(stdout); ExitProcess(5); }
     V.gpu = gpus[best]; V.family = best_family;
     vkGetPhysicalDeviceProperties(V.gpu, &V.props);
 
@@ -493,10 +470,7 @@ int nvn_vk_init(void *hwnd) {
     uint32_t ndext = 512;
     r = vkEnumerateDeviceExtensionProperties(V.gpu, NULL, &ndext, dext);
     if (r != VK_SUCCESS && r != VK_INCOMPLETE) vk_fatal("vkEnumerateDeviceExtensionProperties", r);
-    printf("nvn_vk: using device %d: %s (loader Vulkan %u.%u.%u); extensions of the design:", best, V.props.deviceName, VK_API_VERSION_MAJOR(loader_version), VK_API_VERSION_MINOR(loader_version),
-           VK_API_VERSION_PATCH(loader_version));
-    for (unsigned i = 1; i < sizeof k_wanted / sizeof *k_wanted; i++) printf(" %s=%s", k_wanted[i] + 3, has_name(dext, ndext, k_wanted[i]) ? "yes" : "NO");
-    printf("%s\n", r == VK_INCOMPLETE ? " (list cut at 512: NO may be wrong)" : "");
+    for (unsigned i = 1; i < sizeof k_wanted / sizeof *k_wanted; i++) {}
     if (!has_name(dext, ndext, "VK_KHR_swapchain")) { printf("nvn_vk: the device has no VK_KHR_swapchain\n"); fflush(stdout); ExitProcess(5); }
 
     float prio = 1.0f;
@@ -549,11 +523,7 @@ int nvn_vk_init(void *hwnd) {
     if (r != VK_SUCCESS) vk_fatal("vkCreateFence", r);
 
     int ok = swapchain_create();
-    if (ok) console_log('I', "Gpu Window", "%ux%u, present mode %s", (unsigned)V.extent.width, (unsigned)V.extent.height, k_mode[V.mode]);
-    printf("nvn_vk: swapchain %ux%u, %u images, format %d, present mode %s%s\n", (unsigned)V.extent.width, (unsigned)V.extent.height, (unsigned)V.image_count,
-           (int)(V.hdr == 1 ? V.hdr10.format : V.hdr == 2 ? V.scrgb.format : V.format.format), k_mode[V.mode],      /* [Recomps#1] finding 147: the HDR format when it is HDR */
-           ok ? "" : " (the window has no area yet: created at the first present)");
-    fflush(stdout);
+    if (ok) console_log('I', "GPU Window", "%ux%u, present mode %s", (unsigned)V.extent.width, (unsigned)V.extent.height, k_mode[V.mode]);
     V.alive = 1;
     vkd_init();
     return 1;
@@ -651,9 +621,6 @@ void nvn_vk_shutdown(void) {
     if (V.messenger && vkDestroyDebugUtilsMessengerEXT) vkDestroyDebugUtilsMessengerEXT(V.instance, V.messenger, NULL);
     vkDestroyInstance(V.instance, NULL);
     vk_validation_summary();
-    printf("nvn_vk: shutdown clean: swapchain, sync objects, command pool, device, surface and instance destroyed (%lld frames presented, %lld Vulkan call failures, %lld validation messages%s)\n",
-           (long long)g_vk_frames, (long long)g_vk_errors, (long long)g_vk_messages, V.validate ? "" : ": layer not active");
-    fflush(stdout);
 }
 
 void nvn_vk_report(FILE *out) {

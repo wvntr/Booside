@@ -41,20 +41,6 @@ static int entry_cmp(const void *a, const void *b) { return strcmp(((const HostE
 int fs_dir_roots(const char *guest, char roots[][MAX_PATH], uint32_t *result);   /* nnfs.c: mount table, save data journal, RomFS mods */
 int fs_dir_hidden(const char *guest_dir, const char *name);
 uint32_t fs_delete_directory(const char *guest);
-static int dir_host_path(const char *guest, char *out) {  /* superseded by fs_dir_roots (kept for the self-test's scratch folder) */
-    const char *env = getenv("HL_ROMFS");
-    const char *colon = guest ? strchr(guest, ':') : NULL;
-    if (!colon) return 0;
-    size_t n = (size_t)(colon - guest);
-    const char *rest = colon + 1;
-    while (*rest == '/' || *rest == '\\') rest++;
-    if (n == 3 && strncmp(guest, "rom", 3) == 0) snprintf(out, MAX_PATH, "%s\\%s", env && env[0] ? env : "..\\romfs", rest);
-    else snprintf(out, MAX_PATH, "..\\userdata\\%.*s\\%s", (int)n, guest, rest);
-    for (char *p = out; *p; p++) if (*p == '/') *p = '\\';
-    size_t len = strlen(out);
-    while (len > 1 && out[len - 1] == '\\') out[--len] = 0;
-    return 1;
-}
 
 static void fs_OpenDirectory(Ctx *c) {                    /* (DirectoryHandle *out, const char *path, int mode) -> Result */
     uint64_t out = A0;
@@ -156,7 +142,7 @@ static const ImportDef fsdir_imports[] = {
 void register_nnfsdir_imports(void) {
     int n = (int)(sizeof fsdir_imports / sizeof fsdir_imports[0]);
     for (int i = 0; i < n; i++)
-        if (!import_data(fsdir_imports[i].name)) printf("nnfsdir: \"%s\" is not an import of the game (typo?)\n", fsdir_imports[i].name);
+        if (!import_data(fsdir_imports[i].name)) {}
     register_imports(fsdir_imports, n);
 }
 

@@ -303,7 +303,7 @@ std::optional<std::vector<int64_t>> site(const Image& im, const Lines& lines, co
 
 } // namespace
 
-} // namespace hl::lifter::jumptable
+}
 
 namespace hl::lifter {
 
@@ -325,7 +325,7 @@ std::optional<size_t> Image::read_only(int64_t addr, int64_t len) const {
     return std::nullopt;
 }
 
-} // namespace hl::lifter
+}
 
 namespace hl::lifter::jumptable {
 
@@ -385,4 +385,4 @@ Tables decode(const Image& im, int64_t entry, const Lines& lines, const std::uno
     return t;
 }
 
-} // namespace hl::lifter::jumptable
+}

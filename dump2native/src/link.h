@@ -1,5 +1,5 @@
 // The `link` step: build/game.so (Windows: game.dll, macOS: game.dylib) from the lifted objects and the player's own tables, beside the
-// runtime (libhotelluigi.so, booside-runtime, libhl_glslang.so; Windows: booside-runtime.exe, hl_glslang.dll; macOS:
+// runtime (libhotelluigi.so, booside-runtime, libhl_glslang.so, Windows: booside-runtime.exe, hl_glslang.dll, macOS:
 // libhotelluigi.dylib, booside-runtime, libhl_glslang.dylib).
 //
 // The runtime holds nothing from the dump: the few values it needs from it (runtime/split) are data in game.so
@@ -36,13 +36,12 @@ std::vector<std::string> freestanding(const fs::path& repo);
 std::vector<std::string> table_flags(Target t);
 // what the runtime is built from: runtime/ except its generated gen/, the game's runtime/ and its sdklift_install.txt (sorted)
 std::vector<std::string> source_files(const fs::path& repo);
-// sha256 of these files (repo-relative, sorted); a missing one hashes as empty
+// sha256 of these files (repo-relative, sorted). A missing one hashes as empty
 std::string files_hash(const fs::path& repo, const std::vector<std::string>& files);
 std::string sources_hash(const fs::path& repo);
 
-// Builds the runtime into `out` (objects in `objdir`). `install_inc` holds sdklift_install.h.
 void build_runtime(const fs::path& repo, const std::string& clang, Target t, const compile::EnvFn& env, const fs::path& out, const fs::path& objdir,
-                   const fs::path& install_inc, const compile::Log& log); // throws Error
+                   const fs::path& install_inc, const compile::Log& log);
 
 // `dump2native runtime --out <dir>` (CI): the runtime of a release, and its manifest.json
 void make_prebuilt(const fs::path& repo, const std::string& clang, Target t, const fs::path& out, const compile::Log& log);
@@ -52,13 +51,13 @@ bool make_way(const fs::path& f);
 // copy through a new file and a rename: a running game keeps the file it has open. True: the old one was in use
 bool install(const fs::path& from, const fs::path& to);
 
-void run_step(const fs::path& repo, const std::string& clang, Target t, const compile::EnvFn& env, const compile::Log& log); // throws Error
+void run_step(const fs::path& repo, const std::string& clang, Target t, const compile::EnvFn& env, const compile::Log& log);
 
 // the prebuilt runtime is there and current (the deps step then checks the libraries it needs, not development files)
 bool has_prebuilt(const fs::path& repo);
 // libraries the prebuilt runtime needs that this system does not have (game.so is made later)
 std::vector<std::string> prebuilt_missing(const fs::path& repo);
-// the DLL names a PE32+ program imports (its import directory); empty when it is not one
+// the DLL names a PE32+ program imports (its import directory). Empty when it is not one
 std::vector<std::string> pe_imports(const Bytes& b);
 
-} // namespace hl::link
+}

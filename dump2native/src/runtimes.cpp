@@ -146,7 +146,7 @@ void fetch_vendor(const fs::path& root, Vendor v, const Say& say) {
     std::optional<std::pair<fs::path, std::string>> failed;
     for (auto& f : fl) {
         if (pinned(f)) continue;
-        // (a leading dot: the game and the launcher take any libnvidia-ngx-dlss.so* for the library)
+        // (a leading dot: the game takes any libnvidia-ngx-dlss.so* for the library)
         fs::path part = root / utf8_path(format(".{}.download", f.name));
         say(format("runtimes: downloading {} from github.com/{}", f.name, repo));
         std::string url = format("https://raw.githubusercontent.com/{}/{}/{}", repo, commit, f.path);
@@ -165,7 +165,7 @@ void fetch_vendor(const fs::path& root, Vendor v, const Say& say) {
         throw Error(failed->second);
     }
     for (auto& [part, dest] : ready) {
-        // (an older pinned copy in use by a running game cannot be replaced on Windows; the error says so)
+        // (an older pinned copy in use by a running game cannot be replaced on Windows, the error says so)
         std::error_code ec;
         fs::rename(part, dest, ec);
         if (ec) {
@@ -215,4 +215,4 @@ int main(const fs::path& repo, const std::vector<std::string>& args) {
     return 0;
 }
 
-} // namespace hl::runtimes
+}

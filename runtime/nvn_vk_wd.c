@@ -288,7 +288,6 @@ static void wd_dump(double stall_s, LONG64 tries_since) {
     }
 #endif
     wdp("nvn_vk_watchdog: ======== end of the report%s%s ========\n\n", g_wd_fp ? "; also appended to " : "", g_wd_fp ? path : "");
-    fflush(stdout);
     if (g_wd_fp) { fclose(g_wd_fp); g_wd_fp = NULL; }
 }
 /* Session 13, THE STALL LOG: every gap of more than 250 ms between two frames that reached the window is appended to
@@ -346,7 +345,7 @@ static void wd_proc(DWORD *faults, double *cpu_ms) {
 }
 static LONG64 g_wd_stalls, g_wd_stall_max;
 static DWORD WINAPI wd_main(void *arg) {
-    double limit = *(double *)arg, next = limit, reported = 0;
+    double limit = *(double *)arg, next = limit;
     LONG64 seen = 0, try0 = 0;
     int dumps = 0, sampled = 0, s_where = 0, s_fight = 0, stall_on = !(getenv("HL_VK_STALLLOG") && !atoi(getenv("HL_VK_STALLLOG")));
     static char sample[9000];
@@ -358,7 +357,6 @@ static DWORD WINAPI wd_main(void *arg) {
         if (!b || !V.alive || g_wd_quit) continue;  /* armed by the first frame that reaches the window */
         if (b != seen) {
             double gap = seen ? (double)(b - seen) * 1000.0 / (double)fq.QuadPart : 0;
-            if (reported > 0) { printf("nvn_vk_watchdog: frames reach the window again (the stall lasted between %.1f and %.1f s)\n", reported, reported + (double)(b - seen) / (double)fq.QuadPart); fflush(stdout); }
             if (stall_on && sampled && gap > 250.0) {
                 DWORD f_now; double c_now; LONG64 holds = 0;
                 wd_proc(&f_now, &c_now);
@@ -366,7 +364,7 @@ static DWORD WINAPI wd_main(void *arg) {
                 g_wd_stalls++; if ((LONG64)gap > g_wd_stall_max) g_wd_stall_max = (LONG64)gap;
                 wd_stall_write(gap, nvn_front_frame_next(), sample, s_where, s_fight, f_now - f_seen, c_now - c_seen, holds);
             }
-            seen = b; try0 = g_wd_try; next = limit; reported = 0; sampled = 0;
+            seen = b; try0 = g_wd_try; next = limit; sampled = 0;
             f_seen = f_prev; c_seen = c_prev;
             wd_proc(&f_prev, &c_prev);              /* the counters about 0-50 ms after a frame: the base of the next gap */
             f_seen = f_prev; c_seen = c_prev;
@@ -383,7 +381,7 @@ static DWORD WINAPI wd_main(void *arg) {
         if (IsIconic((HWND)nvn_front_hwnd()) && g_wd_try != try0) { next = s + limit; continue; }      /* a minimised window: presents are skipped, the game runs */
         if (s < 4.0) dumps_short++; else dumps++;
         wd_dump(s, g_wd_try - try0);
-        reported = s; next = s < 4.0 ? 5.0 : s * 4;      /* session 13: 1 s, then 5 s, 20 s, 80 s, ... */
+        next = s < 4.0 ? 5.0 : s * 4;      /* session 13: 1 s, then 5 s, 20 s, 80 s, ... */
     }
     return 0;
 }
@@ -391,11 +389,10 @@ static void wd_start(void) {
     static double limit = 1.0;                      /* session 13: was 5 s; the owner's freezes left no report */
     const char *e = getenv("HL_VK_WATCHDOG");
     if (e) limit = atof(e);
-    if (limit <= 0 || g_offline) { printf("nvn_vk_watchdog: off (HL_VK_WATCHDOG=0)\n"); return; }
+    if (limit <= 0 || g_offline) { return; }
     if (limit < 1) limit = 1;
     g_wd_thread = CreateThread(NULL, 0, wd_main, &limit, 0, NULL);
     if (g_wd_thread) SetThreadPriority(g_wd_thread, THREAD_PRIORITY_ABOVE_NORMAL);
-    printf("nvn_vk_watchdog: on: a report of every thread (locks, waits, call stacks) is written to the log and to <exe>_freeze.txt when no frame reaches the window for %.0f s (HL_VK_WATCHDOG=<seconds>, 0 = off)\n", limit);
 }
 /* Session 13, TEST ONLY (HL_STACKS_AT=<seconds>, read in nvn_gl.c): the report of every thread once, with either renderer
  * (found with it: why HL_RENDERER=gl stood still at its start). The Vulkan fields of the report are zero under OpenGL. */

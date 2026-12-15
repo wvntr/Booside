@@ -103,12 +103,6 @@ static void ho_note(uint64_t hb, int origin) {
     unsigned i = (unsigned)(hb * 0x9E3779B97F4A7C15ull >> 48);
     for (int n = 0; n < 16; n++, i = (i + 1) & 65535) { if (g_ho[i].hb == hb) return; if (!g_ho[i].hb) { g_ho[i].hb = hb; g_ho[i].frame = (int32_t)nvn_front_frame_next(); g_ho[i].origin = origin; return; } }
 }
-static const char *ho_text(uint64_t hb) {
-    static char b[96];
-    unsigned i = (unsigned)(hb * 0x9E3779B97F4A7C15ull >> 48);
-    for (int n = 0; n < 16; n++, i = (i + 1) & 65535) if (g_ho[i].hb == hb) { snprintf(b, sizeof b, "code first handed over at frame %d by %s", g_ho[i].frame, g_ho[i].origin == 2 ? "the preparation" : g_ho[i].origin ? "the container scan" : "nvnProgramSetShaders"); return b; }
-    return "code never handed over before this draw";
-}
 static uint64_t fnv(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001B3ULL; return h; }
 /* Session 7: the cache folder. HL_VK_CACHE=<folder> (tests: a first run on a cache of one's own, without touching the
  * shared ..\cache\vk); first called on the starting thread, before the workers exist. */
@@ -193,7 +187,7 @@ static int ssrc_of(SSrc *o, const Prog *p, int s) {
  * fragment stage ended so writes magenta. Part of the stage hash, so the cache keeps the two translations apart. */
 static unsigned vk_loopdebug(void) {
     static int v = -1;
-    if (v < 0) { const char *e = getenv("HL_VK_LOOPDEBUG"); v = e ? (atoi(e) > 0 ? atoi(e) : 4096) : 0; if (v) printf("nvn_vk: HL_VK_LOOPDEBUG: graphics stages end after %d jumps back; fragment stages that do write magenta\n", v); }
+    if (v < 0) { const char *e = getenv("HL_VK_LOOPDEBUG"); v = e ? (atoi(e) > 0 ? atoi(e) : 4096) : 0; }
     return (unsigned)v;
 }
 /* [witchtime] MxIn.lone_lane: a vertex or tessellation stage on a GPU without subgroup operations in it (Metal) */
@@ -255,7 +249,7 @@ static VkShaderModule module_from_glsl(int stage, const char *glsl, const char *
     uint64_t h = fnv(0xcbf29ce484222325ULL ^ (uint64_t)stage ^ 0x5601, glsl, strlen(glsl));
     *spv_hash = h;
     if ((mod = module_from_spv(h)) != NULL) { InterlockedIncrement64(&R.modules); return mod; }
-    if (!g_glsl_to_spirv(stage, glsl, &words, &count, log, sizeof log)) { printf("nvn_vk: %s: glslang rejected the translated text: %s\n", what, log); fflush(stdout); return NULL; }
+    if (!g_glsl_to_spirv(stage, glsl, &words, &count, log, sizeof log)) { return NULL; }
     snprintf(path, sizeof path, "%s/spv/%016llx.spv", vkc_dir(), (unsigned long long)h);
     FILE *fp = fopen(path, "wb");
     if (fp) { fwrite(words, 4, count, fp); fclose(fp); }
@@ -316,7 +310,6 @@ static void module_name(VkShaderModule mod, const SSrc *src) {
     VkDebugUtilsObjectNameInfoEXT ni = {VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT};
     ni.objectType = VK_OBJECT_TYPE_SHADER_MODULE; ni.objectHandle = (uint64_t)(uintptr_t)mod; ni.pObjectName = nm;
     vkSetDebugUtilsObjectNameEXT(V.device, &ni);
-    printf("nvn_vk: shader module 0x%llx = %s\n", (unsigned long long)ni.objectHandle, nm);      /* GPU-AV names the module by handle only */
 }
 /* [witchtime] The scaled translations, made ahead (Witch Time's docs/STATUS.md "Aspect ratios"). A run at resolution_scale 1.0 and 16:9
  * translates its fragment stages without the screen scale; a run at any other scale or aspect ratio needs them translated
@@ -411,7 +404,6 @@ static void hdr_stage_text(char **glsl, uint32_t var) {
         if (sscanf(l + 1, "{ float f = (F(r%d)) * (F(r%d)); f = clamp(f, 0.0, 1.0); r%d = U(f); }", &a[n], &b[n], &c) == 3 && (at[3 + n] = strstr(l + 1, "f = clamp(")) != NULL) n++;
     int ys = n == 3 && b[0] == b[1] && b[1] == b[2] ? 0 : n == 3 && a[0] == a[1] && a[1] == a[2] ? 1 : -1;
     if (ys < 0 || nx != 3 || !fe || fe < at[5] || fe < at[2] || !strstr(t, "c4[16u]") || !strstr(t, "c4[17u]") || !strstr(t, "c4[21u]") || !(o = malloc(strlen(t) + 2000))) {
-        printf("nvn_vk_hdr: a tone map stage does not have the text looked for: its picture stays at white or below\n"); fflush(stdout);
         return;
     }
     w = o;
@@ -473,7 +465,6 @@ static void vstage_build(VStage *v, const SSrc *src) {
         if (s != 5) in.loopdebug = vk_loopdebug();
         in.lone_lane = vk_lone_lane(s);
         if (!mx_translate(&in, &out)) {
-            printf("nvn_vk: %s: machine code not translated: %s\n", what, out.why); fflush(stdout);
             const char *dd = getenv("HL_MX_FAILDUMP");     /* TEST ONLY: the stage's machine code into <dir>/<serial>_<stage>.mx */
             if (dd && *dd) { char dp[400]; snprintf(dp, sizeof dp, "%s/%d_%d.mx", dd, src->serial, s); FILE *df = fopen(dp, "wb"); if (df) { fwrite(src->code, 1, src->code_len, df); fclose(df); } }
         }
@@ -543,7 +534,7 @@ static void vstage_build(VStage *v, const SSrc *src) {
 /* Any thread: the variant of this code for (key, fo). *how: 0 it was there, 1 made by this call, 2 waited for the thread
  * that was making it. */
 static void workers_boost(void);
-static VStage *stage_ensure(const SSrc *src, uint64_t hb, const uint32_t *key, uint32_t fo, int *how) {
+static VStage *stage_variant(const SSrc *src, uint64_t hb, const uint32_t *key, uint32_t fo, int *how) {
     VStage *v, *busy;
     *how = 0;
     EnterCriticalSection(&g_sh_lock);
@@ -575,7 +566,6 @@ static int g_skip_flag;                            /* set by vstage_get when it 
 static void skip_queue_stage(const SSrc *src, const uint32_t *key, uint32_t fo);
 static void skip_note(int what, uint64_t vh, uint64_t fh) {
     g_skip_n++; g_skip_fr_n++; if (what) g_skip_pipe++; else g_skip_stage++;
-    { static int nl; if (nl++ < 600) printf("nvn_vk_skip: frame %lld: a draw left out, its %s was not ready: vertex code %016llx, fragment code %016llx\n", (long long)nvn_front_frame_next(), what ? "pipeline (stage library or link)" : "stage", (unsigned long long)vh, (unsigned long long)fh); }
 }
 static VStage *vstage_get(Prog *p, int s, const uint32_t *key, uint32_t fo) {
     Stage *st = &p->st[s];
@@ -601,14 +591,10 @@ static VStage *vstage_get(Prog *p, int s, const uint32_t *key, uint32_t fo) {
         if (!ready) { if (!v && !busy) skip_queue_stage(&src, key, fo); g_skip_flag = 1; skip_note(0, s ? 0 : hb, s ? hb : 0); return NULL; }
     }
     LONG64 t0 = tk();
-    v = stage_ensure(&src, ssrc_hb(&src), key, fo, &how);
+    v = stage_variant(&src, ssrc_hb(&src), key, fo, &how);
     if (how) { LONG64 dt = tk() - t0; hold_note(how == 1 ? H_STAGE_DRAW : H_STAGE_WAIT, dt); g_tm[6] += dt;
         if (holdlog_on()) { LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-            printf("nvn_vk_hold: frame %lld (%s): %s STAGE %s, %.2f ms: program #%d, code %016llx, key asked %x %x %x %x (kept %x %x %x %x), forced outputs %x; %s\n", (long long)nvn_front_frame_next(), g_in_fight ? "fight" : "no fight",
-                   s == 5 ? "compute" : s ? "fragment" : "vertex", how == 1 ? "made at the draw" : "waited for (a worker was making it)", (double)dt * 1000.0 / (double)fq.QuadPart, p->serial, (unsigned long long)v->hb,
-                   key[0], key[1], key[2], key[3], v->key[0], v->key[1], v->key[2], v->key[3], fo, v->from_rec ? "from its record on disk" : "translated now (no record)");
             EnterCriticalSection(&g_sh_lock);
-            printf("nvn_vk_hold:     %s; jobs waiting now: %lld foreground, %lld background (container scan)\n", ho_text(v->hb), (long long)(g_jq_queued - g_jq_done), (long long)(g_bq_queued - g_bq_done));
             LeaveCriticalSection(&g_sh_lock); } }
     st->vk = v; memcpy(v->local, st->local, sizeof v->local);
     return v->ok ? v : NULL;
@@ -673,7 +659,6 @@ static void vlay_load(void) {                      /* start-up, before pipes.bin
     fclose(fp);
     g_vlay_loaded = g_nvlay;
     if (bad) {                                     /* rewritten with the layouts that were read */
-        printf("nvn_vk: ../cache/vk/vlayouts.bin is damaged after layout %ld: cut there\n", (long)g_nvlay);
         fp = fopen(vkc_file("vlayouts.bin"), "wb");
         if (fp) { for (LONG i = 0; i < g_nvlay; i++) { uint32_t magic = VLAY_MAGIC; fwrite(&magic, 4, 1, fp); fwrite(g_vlay[i], sizeof(VLay), 1, fp); } fclose(fp); }
     }
@@ -782,8 +767,7 @@ static void fb_note(int kind, const FbRec *f, LONG64 ticks) {
         static int nl;
         LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
         if (hit) { g_fb_fhit[kind]++; g_fb_fhit_tk[kind] += ticks; } else { g_fb_fmiss[kind]++; g_fb_fmiss_tk[kind] += ticks; }
-        if (holdlog_on() && nl++ < 2000) printf("nvn_vk_first: frame %lld (fight): %s at a draw: %s, %.3f ms (the driver's own time %.3f ms)\n", (long long)nvn_front_frame_next(), kind ? "pipeline LINKED" : "stage LIBRARY made",
-                                                !valid ? "no feedback from the driver" : hit ? "pipeline cache HIT" : "COMPILED NOW (not in the pipeline cache)", (double)ticks * 1000.0 / (double)fq.QuadPart, (double)f->duration / 1e6);
+        if (holdlog_on() && nl++ < 2000) {}
     }
 }
 static struct { PKey k; VkPipeline lib; } g_olib[128];
@@ -847,7 +831,7 @@ static void fail_note(const char *what, const VStage *vs, const VStage *fs, int 
     printf(": %s\n", then);
     fflush(stdout);
 }
-static PairLib *pairlib_ensure(VStage *vs, VStage *fs, int samples, int sshade, int *how) {
+static PairLib *pairlib_get(VStage *vs, VStage *fs, int samples, int sshade, int *how) {
     unsigned h = (vs->id * 2654435761u ^ (fs ? fs->id * 40503u : 0) ^ (unsigned)(samples * 131 + sshade)) & 1023;
     PairLib *l;
     int mine = 0;
@@ -913,8 +897,7 @@ static PairLib *pairlib_ensure(VStage *vs, VStage *fs, int samples, int sshade, 
     LeaveCriticalSection(&g_sh_lock);
     if (GetCurrentThreadId() == g_render_tid) {    /* compiled at a draw: the hold the libraries are there to remove */
         g_gpl_draw++; g_gpl_draw_tk += dt; if (dt > g_gpl_draw_max) g_gpl_draw_max = dt;
-        if (holdlog_on()) { LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); printf("nvn_vk_hold: frame %lld (%s): PAIR LIBRARY compiled at the draw, %.2f ms: vertex code %016llx (forced outputs %x), fragment code %016llx (%s)\n", (long long)nvn_front_frame_next(), g_in_fight ? "fight" : "no fight",
-                                   (double)dt * 1000.0 / (double)fq.QuadPart, (unsigned long long)vs->hb, vs->fo, (unsigned long long)(fs ? fs->hb : 0), fs && fs->fragonly ? "a fragment stage of a program without a vertex stage" : "a program with both stages, or a pair the look-ahead met"); }
+        if (holdlog_on()) { LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); }
     } else { InterlockedIncrement64(&g_gpl_made); InterlockedAdd64(&g_gpl_made_tk, dt); }
     return l;
 }
@@ -1015,7 +998,7 @@ static void gpl_universal(void) {
 static int gpl_opt_on(void);
 static int stage_fits_universal(const VStage *v) { for (int i = 0; i < v->nsmp; i++) { unsigned b = v->smp[i].binding; if (b >= 240) b -= 240; if (b >= 80 || b % 40u >= 32) return 0; } return 1; }      /* texture units 0..31 only */
 /* Any thread, no lock held: the library of one stage (alone: a vertex stage that is drawn without a fragment stage). */
-static VkPipeline stagelib_ensure(VStage *v, int alone, int *how) {
+static VkPipeline stagelib_get(VStage *v, int alone, int *how) {
     VkPipeline *lib = alone ? &v->lib2 : &v->lib;
     volatile LONG *state = alone ? &v->lib2_state : &v->lib_state;
     int mine = 0;
@@ -1074,8 +1057,7 @@ static VkPipeline stagelib_ensure(VStage *v, int alone, int *how) {
     LeaveCriticalSection(&g_sh_lock);
     if (GetCurrentThreadId() == g_render_tid) {
         g_gpl_draw++; g_gpl_draw_tk += dt; if (dt > g_gpl_draw_max) g_gpl_draw_max = dt;
-        if (holdlog_on()) { LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); printf("nvn_vk_hold: frame %lld (%s): STAGE LIBRARY compiled at the draw, %.2f ms: %s code %016llx (key %x %x %x %x, forced outputs %x)%s\n", (long long)nvn_front_frame_next(), g_in_fight ? "fight" : "no fight",
-                                   (double)dt * 1000.0 / (double)fq.QuadPart, isfs ? "fragment" : "vertex", (unsigned long long)v->hb, v->key[0], v->key[1], v->key[2], v->key[3], v->fo, alone ? " (a vertex stage drawn without a fragment stage)" : ""); }
+        if (holdlog_on()) { LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); }
     } else { InterlockedIncrement64(&g_gpl_made); InterlockedAdd64(&g_gpl_made_tk, dt); }
     return *lib;
 }
@@ -1137,8 +1119,8 @@ static double pipe_build(Pipe *p) {
         int how, how2 = 0, n = 0;
         VkPipeline libs[4];
         libs[n++] = gpl_vilib(k->topo_class < 3 ? k->topo_class : 2);
-        libs[n++] = stagelib_ensure(vs, !fs, &how);
-        if (fs) libs[n++] = stagelib_ensure(fs, 0, &how2);
+        libs[n++] = stagelib_get(vs, !fs, &how);
+        if (fs) libs[n++] = stagelib_get(fs, 0, &how2);
         libs[n++] = gpl_olib(k);
         if (!libs[1] || (fs && !libs[2])) goto whole;  /* finding 120: a stage library the driver refused */
         if (how2 == 1 || how == 1) how = 1; else if (how2 == 2 || how == 2) how = 2;
@@ -1167,7 +1149,7 @@ static double pipe_build(Pipe *p) {
     }
     if (!p->tcs && !p->gs && D.has_gpl) {          /* session 9: linked from libraries */
         int how;
-        PairLib *l = pairlib_ensure(vs, fs, k->samples, k->sshade, &how);
+        PairLib *l = pairlib_get(vs, fs, k->samples, k->sshade, &how);
         if (!l->lib) goto whole;                   /* finding 120: a pair library the driver refused */
         VkPipeline libs[3];
         libs[0] = gpl_vilib(k->topo_class < 3 ? k->topo_class : 2); libs[1] = l->lib; libs[2] = gpl_olib(k);
@@ -1504,7 +1486,6 @@ static DWORD WINAPI warm_main(void *arg) {
     }
     qsort(vh, (size_t)n, sizeof *vh, warm_cmp);    /* the same order in every run: one that was cut short finds its first part in Metal's cache */
     g_warm_total = (LONG64)WARM_NPASS * n;
-    printf("nvn_vk_warm: %d fragment stages of the cache are compiled by Metal now, each for the %d passes most used, one at a time, while the game runs (a first use of one not yet done holds its frame as before)\n", n, WARM_NPASS);
     for (LONG64 i = 0; i < g_warm_total && !g_m4_quit; i++) {      /* every stage for the first pass, then every stage for the second ... */
         int pass = (int)(i / n);
         uint64_t h1 = vh[i % n];
@@ -1521,13 +1502,11 @@ static DWORD WINAPI warm_main(void *arg) {
         t.stage = 1; t.state = 2;
         pipe_warm(&t, pass);
         vkDestroyShaderModule(V.device, mod, NULL);
-        if (tk() - last > 60 * fq.QuadPart) { last = tk(); printf("nvn_vk_warm: %lld of %lld compiles (%.0f s)\n", (long long)i + 1, (long long)g_warm_total, (double)(last - t0) / (double)fq.QuadPart); }
+        if (tk() - last > 60 * fq.QuadPart) { last = tk(); }
     }
     if (!g_m4_quit) {
         FILE *fp = fopen(g_warm_marker, "wb");
         if (fp) { fprintf(fp, "%d fragment stages\n", n); fclose(fp); }
-        printf("nvn_vk_warm: FINISHED: %lld compiles in %.0f s (%lld left out: a pipeline of the game had them compiled; %lld the driver refused or without their files); marker %s\n",
-               (long long)g_warm_n, (double)(tk() - t0) / (double)fq.QuadPart, (long long)g_warm_skip, (long long)g_warm_fail, g_warm_marker);
     }
     free(vh);
     return 0;
@@ -1546,7 +1525,6 @@ static void warm_start(void) {                     /* after prep_start */
     if (!g_warm) return;
     snprintf(g_warm_marker, sizeof g_warm_marker, "%s/compiled4_v%u_s%d_%s_%04x_%04x_%08x.txt", vkc_dir(), MX_VK_VERSION, RS_ON ? 3 : 0, os, (unsigned)V.props.vendorID, (unsigned)V.props.deviceID, (unsigned)V.props.driverVersion);
     if (GetFileAttributesA(g_warm_marker) != INVALID_FILE_ATTRIBUTES && !(getenv("HL_VK_WARM") && atoi(getenv("HL_VK_WARM")) == 2)) {
-        printf("nvn_vk_warm: the fragment stages of the cache were compiled by Metal in an earlier run (%s; HL_VK_WARM=2 does it again)\n", g_warm_marker);
         return;
     }
     g_warm_thread = CreateThread(NULL, 8 << 20, warm_main, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);      /* [Witch Time issue 368] 8 MB, as pw_main's */
@@ -1599,7 +1577,6 @@ static Pipe *pipe_get(const PKey *k, VStage *vs, VStage *fs) {
     LONG64 t0 = 0;
     EnterCriticalSection(&g_sh_lock);
     Pipe *p = pipe_find(k, h);
-    int was_queued = 0;
     if (skip_active() && !(p && p->state == 2)) {  /* shader_wait = skip: a pipeline that is not there is made by a worker; ready stage libraries are linked here (microseconds) */
         int libs_ready = D.has_gpl && gpl_sep() && !k->sshade && (fs ? vs->lib_state == 2 && fs->lib_state == 2 : vs->lib2_state == 2);
         if (!(libs_ready && (!p || p->state == 0))) {
@@ -1610,7 +1587,7 @@ static Pipe *pipe_get(const PKey *k, VStage *vs, VStage *fs) {
         }
     }
     if (!p) { p = pipe_new(k, vs, fs, h, 1); mine = 1; }
-    else if (p->state == 0) { p->state = 1; mine = 1; was_queued = 1; }          /* queued, no worker has begun: made here rather than waited for behind the queue */
+    else if (p->state == 0) { p->state = 1; mine = 1; }          /* queued, no worker has begun: made here rather than waited for behind the queue */
     else if (p->state == 1) { waited = 1; t0 = tk(); while (p->state < 2) WD_SLEEP(&g_sh_cv, &g_sh_lock, INFINITE); }
     if (!p->used) {
         int idx, i = sig_note(k, &idx);
@@ -1625,9 +1602,7 @@ static Pipe *pipe_get(const PKey *k, VStage *vs, VStage *fs) {
     if (waited) {
         LONG64 dt = tk() - t0; hold_note(H_PIPE_WAIT, dt); g_tm[5] += dt;
         /* session 11: the line session 10 lacked (its "0 holds in fight frames" could not see these) */
-        if (holdlog_on()) { LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); printf("nvn_vk_hold: frame %lld (%s): PIPELINE waited for (a worker was making it), %.2f ms: vertex code %016llx (key %x %x %x %x, forced outputs %x), fragment code %016llx, topology class %d, %d colour (format %d), depth %d; made %s\n",
-                                 (long long)nvn_front_frame_next(), g_in_fight ? "fight" : "no fight", (double)dt * 1000.0 / (double)fq.QuadPart, (unsigned long long)vs->hb, vs->key[0], vs->key[1], vs->key[2], vs->key[3], vs->fo, (unsigned long long)(fs ? fs->hb : 0),
-                                 k->topo_class, k->ncolor, k->cfmt[0], k->dfmt, !D.has_gpl ? "whole (no libraries)" : p->lib_how == 0 ? "by a link of ready stage libraries" : "with a library compiled for it"); }
+        if (holdlog_on()) { LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); }
     }
     if (mine) {
         t0 = tk();
@@ -1636,10 +1611,7 @@ static Pipe *pipe_get(const PKey *k, VStage *vs, VStage *fs) {
         LONG64 dt = tk() - t0;
         g_tm[5] += dt;
         if (!(D.has_gpl && p->lib_how == 0)) { hold_note(H_PIPE_DRAW, dt); g_pipe_miss++; }      /* session 9: a link of ready libraries is not a hold (counted on its own: "linked at a draw") */
-        if (holdlog_on() && !(D.has_gpl && p->lib_how == 0)) printf("nvn_vk_hold: frame %lld (%s): PIPELINE made at the draw, %.2f ms: vertex code %016llx (variant key %x %x %x %x, forced outputs %x), fragment code %016llx, topology class %d, %d colour (format %d), depth %d, samples %d; it was %s\n",
-                                 (long long)nvn_front_frame_next(), g_in_fight ? "fight" : "no fight", ms, (unsigned long long)vs->hb, vs->key[0], vs->key[1], vs->key[2], vs->key[3], vs->fo, (unsigned long long)(fs ? fs->hb : 0),
-                                 k->topo_class, k->ncolor, k->cfmt[0], k->dfmt, k->samples, was_queued ? "queued for a worker that had not begun" : "not known to anyone (no record, no prediction)");
-        if (D.debug) printf("nvn_vk: pipeline made at a draw (%lld): stages %u/%u, class %d, %d colour (format %d), depth %d, samples %d: %.1f ms\n", (long long)g_pipe_miss, k->vs, k->fs, k->topo_class, k->ncolor, k->cfmt[0], k->dfmt, k->samples, ms);
+        if (holdlog_on() && !(D.has_gpl && p->lib_how == 0)) {}
     }
     if (!p->used) {
         p->used = 1;
@@ -1652,7 +1624,7 @@ static Pipe *pipe_get(const PKey *k, VStage *vs, VStage *fs) {
     return p;
 }
 /* Any thread: the compute pipeline of a stage. Returns 1 when this call made it, 2 when it waited for another thread, 0 when it was there. */
-static int compute_pipe_ensure(VStage *v) {
+static int compute_pipe_get(VStage *v) {
     int how = 0;
     if (v->cp_state == 2) return 0;
     EnterCriticalSection(&g_sh_lock);
@@ -1702,7 +1674,6 @@ static _Thread_local int t_cpf_in, t_cpf_kind;
 static _Thread_local uint64_t t_cpf_h;
 extern void (*host_fault_hook)(unsigned long code, const char *what);
 static void cpf_hook(unsigned long code, const char *what) {
-    static const char *const kind[3] = {"the pipeline of compute variant", "the graphics pipeline or library", "the shader module of SPIR-V"};
     if (!t_cpf_in) return;
 #ifdef _WIN32
     if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_IN_PAGE_ERROR && code != EXCEPTION_ILLEGAL_INSTRUCTION &&
@@ -1711,8 +1682,6 @@ static void cpf_hook(unsigned long code, const char *what) {
     (void)code;
 #endif
     t_cpf_in = 0;
-    printf("nvn_vk: %s came from inside the driver while it made %s %016llx: caught, that call fails\n", what, kind[t_cpf_kind], (unsigned long long)t_cpf_h);
-    fflush(stdout);
     CPF_LONGJMP();
 }
 static void cpf_load(void) {                       /* at device creation, before the workers */
@@ -1729,8 +1698,7 @@ static void cpf_load(void) {                       /* at device creation, before
     }
     if (f) fclose(f);
     for (int i = 0; i < g_cpf_cnt; i++)
-        printf("nvn_vk: driver call %016llx faulted in this driver %d time(s) before (%s): %s\n", (unsigned long long)g_cpf_h[i], g_cpf_n[i], g_cpf_path,
-               g_cpf_n[i] >= 2 ? "not made" : "a pipeline is made without the driver's optimisation, a shader module not made");
+        {}
     host_fault_hook = cpf_hook;
 }
 static int cpf_count(uint64_t h) { for (int i = 0; i < g_cpf_cnt; i++) if (g_cpf_h[i] == h) return g_cpf_n[i]; return 0; }
@@ -1880,10 +1848,9 @@ static void m4_barrier(LONG64 frame, LONG64 draws) {
         }
         g_prep_urgent = 0;
         LONG64 dt = tk() - t0;
-        if (keep) { g_bar_keep_tk += dt; printf("nvn_vk_barrier: frame %lld: the loading screen also waited for the preparation's containers kept in memory (%.0f ms in all for this frame)\n", (long long)frame, (double)dt * 1000.0 / (double)fq.QuadPart); }
+        if (keep) { g_bar_keep_tk += dt; }
         g_bar_n++; g_bar_tk += dt; if (dt > g_bar_max) g_bar_max = dt;
-        if (g_jq_queued != g_jq_done || g_bq_queued != g_bq_done) { g_bar_timeout++; printf("nvn_vk_barrier: TIME-OUT at frame %lld: after 20 s the workers still have %lld + %lld jobs: the frame is presented, pipelines may be made at a draw\n", (long long)frame, (long long)(g_jq_queued - g_jq_done), (long long)(g_bq_queued - g_bq_done)); }
-        else if (dt * 10 > fq.QuadPart) printf("nvn_vk_barrier: frame %lld (a loading screen: %lld draws) was held %.0f ms until the workers had finished every queued stage and pipeline\n", (long long)frame, (long long)draws, (double)dt * 1000.0 / (double)fq.QuadPart);
+        if (g_jq_queued != g_jq_done || g_bq_queued != g_bq_done) { g_bar_timeout++; }
         save = g_pcsave_want && frame >= 300 && !fight_recent();
     }
     LeaveCriticalSection(&g_sh_lock);
@@ -1901,7 +1868,7 @@ static int noearly_ahead(void) { static int on = -1; if (on < 0) on = !(getenv("
 static VStage *noearly_sibling(const SSrc *src, const VStage *fs, const uint32_t *key) {      /* a worker; NULL: none, or it failed */
     int how;
     if (!fs || !fs->ok || fs->stage != 1 || fs->early != 2 || fs->fo || !noearly_ahead()) return NULL;
-    VStage *n = stage_ensure(src, fs->hb, key, MX_FO_NO_EARLY, &how);
+    VStage *n = stage_variant(src, fs->hb, key, MX_FO_NO_EARLY, &how);
     if (how == 1) { InterlockedIncrement64(&g_w_stages); InterlockedIncrement64(&g_ne_made); }
     return n && n->ok ? n : NULL;
 }
@@ -1919,9 +1886,9 @@ static void variants_known(const SSrc *src, uint64_t hb) {
     fclose(fp);
     for (int i = 0; i < n; i++) {
         if (e[i].magic != STAGEREC_MAGIC || !(e[i].key[0] | e[i].key[1] | e[i].key[2] | e[i].key[3] | e[i].fo)) continue;
-        VStage *v = stage_ensure(src, hb, e[i].key, e[i].fo, &how);
+        VStage *v = stage_variant(src, hb, e[i].key, e[i].fo, &how);
         if (how == 1) { InterlockedIncrement64(&g_w_stages); InterlockedIncrement64(&g_var_known); }
-        if (v && v->ok && D.has_gpl && gpl_sep() && !g_offline && v->stage <= 1 && stage_fits_universal(v)) { int lh; stagelib_ensure(v, 0, &lh); }
+        if (v && v->ok && D.has_gpl && gpl_sep() && !g_offline && v->stage <= 1 && stage_fits_universal(v)) { int lh; stagelib_get(v, 0, &lh); }
     }
 }
 /* Pre-compile the integer-sampler variant of a fragment stage when static SASS analysis sees integer consumers on its
@@ -1936,9 +1903,9 @@ static void stage_precompile_int_tex(const SSrc *src, uint64_t hb, const VStage 
     if (!itex) return;
     uint32_t ikey[4] = {0, 0, itex, 0};
     int how;
-    VStage *iv = stage_ensure(src, hb, ikey, 0, &how);
+    VStage *iv = stage_variant(src, hb, ikey, 0, &how);
     if (how == 1) InterlockedIncrement64(&g_w_stages);
-    if (iv && iv->ok && D.has_gpl && gpl_sep() && !g_offline && stage_fits_universal(iv)) { int lh; stagelib_ensure(iv, 0, &lh); }
+    if (iv && iv->ok && D.has_gpl && gpl_sep() && !g_offline && stage_fits_universal(iv)) { int lh; stagelib_get(iv, 0, &lh); }
     else if (fo_mark && iv && iv->ok) gpl_fo_made(iv);
 }
 static int g_pix_ready;
@@ -1962,21 +1929,21 @@ static void job_prog(Job *j) {
     }
     if (j->has[0] && j->has[1] && !j->prep) spawn_stage(&j->src[1], zero);      /* the preparation puts nothing on the foreground queue */
     if (j->has[2]) {
-        VStage *c = stage_ensure(&j->src[2], ssrc_hb(&j->src[2]), zero, 0, &how);
+        VStage *c = stage_variant(&j->src[2], ssrc_hb(&j->src[2]), zero, 0, &how);
         if (how == 1) InterlockedIncrement64(&g_w_stages);
-        if (!g_offline && c->ok && c->nsmp <= 32) compute_pipe_ensure(c);      /* stages with images too: compute_pipe_make needs nothing from the dispatch */
+        if (!g_offline && c->ok && c->nsmp <= 32) compute_pipe_get(c);      /* stages with images too: compute_pipe_make needs nothing from the dispatch */
     }
     if (!j->has[0]) return;
     uint64_t hv = ssrc_hb(&j->src[0]);
-    VStage *vs = stage_ensure(&j->src[0], hv, zero, 0, &how), *fs = NULL;
+    VStage *vs = stage_variant(&j->src[0], hv, zero, 0, &how), *fs = NULL;
     if (how == 1) InterlockedIncrement64(&g_w_stages);
-    if (j->has[1]) { fs = stage_ensure(&j->src[1], ssrc_hb(&j->src[1]), zero, 0, &how); if (how == 1) InterlockedIncrement64(&g_w_stages); }
+    if (j->has[1]) { fs = stage_variant(&j->src[1], ssrc_hb(&j->src[1]), zero, 0, &how); if (how == 1) InterlockedIncrement64(&g_w_stages); }
     if (!vs->ok || (fs && !fs->ok)) return;
     VStage *fne = fs ? noearly_sibling(&j->src[1], fs, zero) : NULL;      /* Witch Time issues 257, 323 */
     variants_known(&j->src[0], hv);                /* session 7: what earlier runs needed of this code at a draw */
     if (fs) { variants_known(&j->src[1], fs->hb); stage_precompile_int_tex(&j->src[1], fs->hb, fs, 0); }
     if (fs && (fs->in_attr & ~vs->out_attr)) {    /* fragment inputs the vertex code never writes: the variant that declares them */
-        vs = stage_ensure(&j->src[0], hv, zero, fs->in_attr & ~vs->out_attr, &how);
+        vs = stage_variant(&j->src[0], hv, zero, fs->in_attr & ~vs->out_attr, &how);
         if (how == 1) InterlockedIncrement64(&g_w_stages);
         if (!vs->ok) return;
     }
@@ -1987,9 +1954,9 @@ static void job_prog(Job *j) {
         cont_learn(pc);
         LeaveCriticalSection(&g_sh_lock);
     }
-    if (D.has_gpl && !g_offline && gpl_sep() && !(fs && j->sshade) && stage_fits_universal(vs) && (!fs || stage_fits_universal(fs))) { int lh; stagelib_ensure(vs, 0, &lh); if (fs) stagelib_ensure(fs, 0, &lh); else stagelib_ensure(vs, 1, &lh); if (fne && stage_fits_universal(fne)) stagelib_ensure(fne, 0, &lh); }      /* HL_VK_GPL=2: a library per stage (a program without a fragment stage: both forms of its vertex stage) */
+    if (D.has_gpl && !g_offline && gpl_sep() && !(fs && j->sshade) && stage_fits_universal(vs) && (!fs || stage_fits_universal(fs))) { int lh; stagelib_get(vs, 0, &lh); if (fs) stagelib_get(fs, 0, &lh); else stagelib_get(vs, 1, &lh); if (fne && stage_fits_universal(fne)) stagelib_get(fne, 0, &lh); }      /* HL_VK_GPL=2: a library per stage (a program without a fragment stage: both forms of its vertex stage) */
     else
-    if (D.has_gpl && !g_offline && !j->prep) { int lh; pairlib_ensure(vs, fs, 1, fs ? j->sshade : 0, &lh); if (fne) pairlib_ensure(vs, fne, 1, j->sshade, &lh); }      /* session 9: the pair's shaders compiled now, without pass formats; a draw links */
+    if (D.has_gpl && !g_offline && !j->prep) { int lh; pairlib_get(vs, fs, 1, fs ? j->sshade : 0, &lh); if (fne) pairlib_get(vs, fne, 1, j->sshade, &lh); }      /* session 9: the pair's shaders compiled now, without pass formats. A draw links */
     if (!g_predict || j->prep) return;
     EnterCriticalSection(&g_sh_lock);
     PairRec *pr = pair_get(vs, fs);
@@ -2007,11 +1974,11 @@ static void job_draw(Job *j) {                     /* a draw the look-ahead met 
     VStage *fs = NULL;
     if (j->has[1]) spawn_stage(&j->src[1], j->key1);
     uint64_t hv = ssrc_hb(&j->src[0]);
-    VStage *vs = stage_ensure(&j->src[0], hv, j->key0, 0, &how);
+    VStage *vs = stage_variant(&j->src[0], hv, j->key0, 0, &how);
     if (how == 1) InterlockedIncrement64(&g_w_stages);
-    if (j->has[1]) { fs = stage_ensure(&j->src[1], ssrc_hb(&j->src[1]), j->key1, 0, &how); if (how == 1) InterlockedIncrement64(&g_w_stages); if (!fs->ok) return; }
+    if (j->has[1]) { fs = stage_variant(&j->src[1], ssrc_hb(&j->src[1]), j->key1, 0, &how); if (how == 1) InterlockedIncrement64(&g_w_stages); if (!fs->ok) return; }
     if (!vs->ok) return;
-    if (fs && (fs->in_attr & ~vs->out_attr)) { vs = stage_ensure(&j->src[0], hv, j->key0, fs->in_attr & ~vs->out_attr, &how); if (how == 1) InterlockedIncrement64(&g_w_stages); if (!vs->ok) return; }
+    if (fs && (fs->in_attr & ~vs->out_attr)) { vs = stage_variant(&j->src[0], hv, j->key0, fs->in_attr & ~vs->out_attr, &how); if (how == 1) InterlockedIncrement64(&g_w_stages); if (!vs->ok) return; }
     if (!D.has_eds3) return;                       /* the key holds blend state the look-ahead does not follow */
     PKey k = j->k;
     k.vs = vs->id; k.fs = fs ? fs->id : 0;
@@ -2086,15 +2053,11 @@ static void pix_announce(int f, int why) {
         if (lf) { fprintf(lf, "%s\n", g_prep_file[f].name); fclose(lf); }
         LeaveCriticalSection(&g_sh_lock);
     }
-    printf("nvn_vk_prep: container file %s (%u KB, %d variations) ANNOUNCED at frame %lld (%s) because %s: every variation queued for the workers\n", g_prep_file[f].name, (unsigned)(n >> 10), nv, (long long)nvn_front_frame_next(),
-           g_in_fight ? "IN A FIGHT" : "no fight", why ? "the game handed over one of its programs" : "the game laid a pool over its code");
-    fflush(stdout);
 }
 static void job_scan(Job *j) {                     /* session 7: a container met by the game's thread, walked here on its copy */
     LONG64 t0 = tk();
     int njobs = 0, nvar = cont_walk(j->cbase, j->csize, j->cont, &njobs, j->cobase);
     InterlockedAdd64(&g_cs_vars, nvar > 0 ? nvar : 0); InterlockedAdd64(&g_cs_jobs, njobs); InterlockedAdd64(&g_cs_tk, tk() - t0);
-    if (nvar < 0) { printf("nvn_vk_cscan: container #%d (%llu KB, copied from %llx): NOT UNDERSTOOD (no grsc block or variation array out of the file)\n", j->cont - 1, (unsigned long long)(j->csize >> 10), (unsigned long long)j->cobase); fflush(stdout); }
     free((void *)(uintptr_t)j->cbase);
 }
 /* Session 10, the preparation's variation job in its normal form (prep == 2, "to the cache"): each stage is translated
@@ -2123,7 +2086,7 @@ static PrepSt prep_stage(const SSrc *src, const uint32_t *vkey, uint32_t fo, int
     }
     LeaveCriticalSection(&g_sh_lock);
     if (v || busy) {                               /* the game handed this code over itself */
-        v = stage_ensure(src, hb, vkey, fo, &how);
+        v = stage_variant(src, hb, vkey, fo, &how);
         r.ok = v->ok; r.in_attr = v->in_attr; r.out_attr = v->out_attr; r.dep = v->dep; r.early = v->early; r.done = 1;
         InterlockedIncrement64(&g_prep_had);
         return r;
@@ -2138,8 +2101,8 @@ static PrepSt prep_stage(const SSrc *src, const uint32_t *vkey, uint32_t fo, int
     InterlockedAdd64(&g_prep_tr_tk, t1 - t0);
     if (t->ok && t->stage <= 1 && D.has_gpl && gpl_sep() && stage_fits_universal(t)) {      /* [witchtime] a library is a vertex or fragment stage's (dat_walk also queues tessellation stages: translated only) */
         int lh;
-        stagelib_ensure(t, 0, &lh); InterlockedIncrement64(&g_prep_libs);
-        if (alone) { stagelib_ensure(t, 1, &lh); InterlockedIncrement64(&g_prep_libs); }
+        stagelib_get(t, 0, &lh); InterlockedIncrement64(&g_prep_libs);
+        if (alone) { stagelib_get(t, 1, &lh); InterlockedIncrement64(&g_prep_libs); }
         InterlockedAdd64(&g_prep_lib_tk, tk() - t1);
     }
     if (t->lib) vkDestroyPipeline(V.device, t->lib, NULL);
@@ -2157,8 +2120,8 @@ static void job_prep(Job *j) {
     static const uint32_t zero[4], int2[4] = {4, 0, 0, 0};
     if (j->has[2]) {
         int how;
-        VStage *c = stage_ensure(&j->src[2], ssrc_hb(&j->src[2]), zero, 0, &how);
-        if (c->ok && c->nsmp <= 32) compute_pipe_ensure(c);
+        VStage *c = stage_variant(&j->src[2], ssrc_hb(&j->src[2]), zero, 0, &how);
+        if (c->ok && c->nsmp <= 32) compute_pipe_get(c);
     }
     if (!j->has[0]) {
         if (j->has[1]) {
@@ -2215,7 +2178,7 @@ static DWORD WINAPI pw_main(void *arg) {
         }
         LeaveCriticalSection(&g_sh_lock);
         if (!vs || (r->fs_h && !fs)) { InterlockedIncrement64(&g_pw_failed); continue; }      /* a stage record or SPIR-V file is gone: made when the game hands the program over, as on a first run */
-        if (r->compute) { vs->cp_recorded = 1; if (compute_pipe_ensure(vs) == 1 && vs->cp) InterlockedIncrement64(&g_pw_pipes); continue; }
+        if (r->compute) { vs->cp_recorded = 1; if (compute_pipe_get(vs) == 1 && vs->cp) InterlockedIncrement64(&g_pw_pipes); continue; }
         if (p) { pipe_build(p); InterlockedIncrement64(&g_pw_pipes); }
     }
     InterlockedExchange64(&g_pw_t1, tk());
@@ -2252,13 +2215,13 @@ static DWORD WINAPI pw_main(void *arg) {
         else if (j->kind == 3) {
             int how;
             uint64_t hb = ssrc_hb(&j->src[1]);
-            VStage *v = stage_ensure(&j->src[1], hb, j->key1, 0, &how);
+            VStage *v = stage_variant(&j->src[1], hb, j->key1, 0, &how);
             if (how == 1) InterlockedIncrement64(&g_w_stages);
             if (v && v->ok && D.has_gpl && gpl_sep() && !g_offline && v->stage <= 1 && stage_fits_universal(v)) {
                 int lh;
-                stagelib_ensure(v, 0, &lh);
+                stagelib_get(v, 0, &lh);
                 VStage *ne = noearly_sibling(&j->src[1], v, j->key1);      /* Witch Time issues 257, 323 */
-                if (ne && stage_fits_universal(ne)) stagelib_ensure(ne, 0, &lh);
+                if (ne && stage_fits_universal(ne)) stagelib_get(ne, 0, &lh);
             } else if (v && v->ok) {
                 if (j->cont == -7 && v->stage == 1) gpl_fo_made(v);
                 VStage *ne = noearly_sibling(&j->src[1], v, j->key1);
@@ -2269,9 +2232,9 @@ static DWORD WINAPI pw_main(void *arg) {
                 stage_precompile_int_tex(&j->src[1], hb, v, 1);
             }
         }
-        else if (j->kind == 5) { int lh; pairlib_ensure(j->lvs, j->lfs, 1, 0, &lh); }
+        else if (j->kind == 5) { int lh; pairlib_get(j->lvs, j->lfs, 1, 0, &lh); }
         else if (j->kind == 6) gpl_optimise(j->pipe);
-        else if (j->kind == 7) { int how, lh; VStage *v = stage_ensure(&j->src[1], ssrc_hb(&j->src[1]), j->key1, (uint32_t)j->sshade, &how); if (how == 1) InterlockedIncrement64(&g_w_stages); if (v && v->ok && D.has_gpl && gpl_sep() && stage_fits_universal(v)) stagelib_ensure(v, 0, &lh); }      /* the stage a skipped draw waits for */
+        else if (j->kind == 7) { int how, lh; VStage *v = stage_variant(&j->src[1], ssrc_hb(&j->src[1]), j->key1, (uint32_t)j->sshade, &how); if (how == 1) InterlockedIncrement64(&g_w_stages); if (v && v->ok && D.has_gpl && gpl_sep() && stage_fits_universal(v)) stagelib_get(v, 0, &lh); }      /* the stage a skipped draw waits for */
         else if (j->kind == 4) job_scan(j);
         else if (j->kind == 8) pix_announce(j->cont, 0);
         else if (p) { pipe_build(p); InterlockedIncrement64(&g_w_pipes); }
@@ -2399,8 +2362,7 @@ static void pcache_prune(void) {
         const char *nm = fd.cFileName;
         if (!strcmp(nm, base) || !strstr(nm, dev)) continue;
         snprintf(path, sizeof path, "%s/%s", vkc_dir(), nm);
-        if (!strcmp(nm, cur) && GetFileAttributesA(g_pcache_path) == INVALID_FILE_ATTRIBUTES && MoveFileExA(path, g_pcache_path, 0)) { printf("nvn_vk: pipeline cache %s renamed to %s\n", nm, base); continue; }
-        printf("nvn_vk: pipeline cache %s (%llu MB) deleted: another translator version or driver\n", nm, (unsigned long long)(fd.nFileSizeLow | (uint64_t)fd.nFileSizeHigh << 32) >> 20);
+        if (!strcmp(nm, cur) && GetFileAttributesA(g_pcache_path) == INVALID_FILE_ATTRIBUTES && MoveFileExA(path, g_pcache_path, 0)) { continue; }
         DeleteFileA(path);
     } while (FindNextFileA(h, &fd));
     FindClose(h);
@@ -2409,7 +2371,6 @@ static void prewarm_start(void) {
     InitializeCriticalSection(&g_sh_lock); InitializeCriticalSection(&g_gpl_lock); InitializeCriticalSection(&g_vlay_lock);
     InitializeConditionVariable(&g_sh_cv); InitializeConditionVariable(&g_jq_cv);
     CreateDirectoryA(vkc_dir(), NULL); CreateDirectoryA(vkc_file("spv"), NULL); CreateDirectoryA(vkc_file("stage"), NULL);
-    if (getenv("HL_VK_CACHE")) printf("nvn_vk: cache folder %s (HL_VK_CACHE)\n", vkc_dir());
     {   HMODULE m = LoadLibraryA("hl_glslang.dll");
         g_glsl_to_spirv = m ? (void *)GetProcAddress(m, "hl_glsl_to_spirv") : NULL; g_spirv_free = m ? (void *)GetProcAddress(m, "hl_spirv_free") : NULL;
         if (!g_glsl_to_spirv || !g_spirv_free) vkd_fail("hl_glslang.dll cannot be loaded (the build puts it beside the program)");
@@ -2420,14 +2381,11 @@ static void prewarm_start(void) {
         snprintf(g_pcache_path, sizeof g_pcache_path, "%s/pipelines_v%u_%04x_%04x_%08x.bin", vkc_dir(), MX_VK_VERSION, (unsigned)V.props.vendorID, (unsigned)V.props.deviceID, (unsigned)V.props.driverVersion);
         pcache_prune();
         cpf_load();
-        LONG64 tp0 = tk(), tp1;
         LARGE_INTEGER pfq; QueryPerformanceFrequency(&pfq);
         FILE *fp = fopen(g_pcache_path, "rb");
         if (fp) { _fseeki64(fp, 0, SEEK_END); long long n = _ftelli64(fp); _fseeki64(fp, 0, SEEK_SET); if (n > 0 && (data = malloc((size_t)n)) && fread(data, 1, (size_t)n, fp) == (size_t)n) { ci.initialDataSize = (size_t)n; ci.pInitialData = data; } fclose(fp); }
-        tp1 = tk();
         if (vkCreatePipelineCache(V.device, &ci, NULL, &g_pcache) != VK_SUCCESS) { ci.initialDataSize = 0; ci.pInitialData = NULL; VKC(vkCreatePipelineCache(V.device, &ci, NULL, &g_pcache)); }
         /* session 11: what the whole-file read costs at every start (file read, then the driver taking the data) */
-        printf("nvn_vk: pipeline cache %s: %llu KB read (file read %.0f ms, driver took it in %.0f ms: start-up time on the thread that creates the device)\n", g_pcache_path, (unsigned long long)(ci.initialDataSize >> 10), (double)(tp1 - tp0) * 1000.0 / (double)pfq.QuadPart, (double)(tk() - tp1) * 1000.0 / (double)pfq.QuadPart);
         free(data);
     }
     /* Blind prediction (pair x most used pass signatures) is OFF unless HL_VK_PREDICT=1: measured on a first run it made
@@ -2454,7 +2412,7 @@ static void prewarm_start(void) {
         for (int i = 0; i < g_pw_n; i++) if (g_pw_rec[i].magic == PIPEREC_MAGIC && (!kept || memcmp(&g_pw_rec[kept - 1], &g_pw_rec[i], sizeof(PipeRec)))
                                             && (g_pw_rec[i].compute || (D.has_vids ? !pkey_vlay(&g_pw_rec[i].k) : vlay_of(pkey_vlay(&g_pw_rec[i].k)) != NULL))) g_pw_rec[kept++] = g_pw_rec[i];
         g_pw_n = kept;
-    } else printf(ahead ? "nvn_vk: no ../cache/vk/pipes.bin: a first run on this PC; stages and pipelines are made when the game hands its programs over\n" : "nvn_vk: HL_VK_PREWARM=0: the pipeline list of earlier runs is not read\n");
+    }
     SYSTEM_INFO si;
     GetSystemInfo(&si);
     g_pw_nthread = (int)si.dwNumberOfProcessors - 2;
@@ -2466,8 +2424,6 @@ static void prewarm_start(void) {
     g_pw_t0 = tk();
     for (int i = 0; i < g_pw_nthread; i++) g_pw_thread[i] = CreateThread(NULL, 8 << 20, pw_main, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);      /* [Witch Time issue 368] 8 MB: Intel's driver compiles on the calling thread, and the 1 MB default closed other ports on Intel HD */
     g_m4_on = !(getenv("HL_VK_HANDOVER") && !atoi(getenv("HL_VK_HANDOVER")));
-    printf("nvn_vk: %d pipelines listed in ../cache/vk/pipes.bin; %d worker threads; programs are handed to them when the game sets their shaders: %s; key prediction: %s\n", g_pw_n, g_pw_nthread,
-           g_m4_on ? "yes" : "no (HL_VK_HANDOVER=0)", g_predict ? "blind (HL_VK_PREDICT=1)" : g_scan_on ? "look-ahead of every batch" : D.has_eds3 ? "none (HL_VK_LOOKAHEAD=0)" : "none (blend state is part of the key on this GPU)");
     prep_start();
     warm_start();
 }
@@ -2658,61 +2614,19 @@ static void prewarm_wait(void) {                   /* render thread, before its 
     if (g_pw_waited) return;
     g_pw_waited = 1;
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-    LONG64 t0 = tk();
     WaitForSingleObject(g_pw_gate, INFINITE);
-    printf("nvn_vk: pipelines made ahead: %lld of %d listed (%lld stages from their records, %lld entries without their stage files) in %.0f ms on %d threads; the first batch waited %.0f ms for them\n",
-           (long long)g_pw_pipes, g_pw_n, (long long)g_pw_stages, (long long)g_pw_failed, (double)(g_pw_t1 - g_pw_t0) * 1000.0 / (double)fq.QuadPart, g_pw_nthread, (double)(tk() - t0) * 1000.0 / (double)fq.QuadPart);
-    fflush(stdout);
     free(g_pw_rec); g_pw_rec = NULL;
 }
 #define printf rpt_printf                  /* [Recomps#1] to the #undef after m4_report: its lines in one write (hostrt.c rpt_begin) */
 static void m4_report(void) {
     rpt_begin();
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-    if (!D.has_vids) printf("nvn_vk_vlay: no dynamic vertex input: %ld vertex layouts (%lld from ../cache/vk/vlayouts.bin, %lld new in this run), %lld looked up in the table (not among the last 16 of the thread)\n",
-                            (long)g_nvlay, (long long)g_vlay_loaded, (long long)g_vlay_new, (long long)g_vlay_lookups);
-    if (g_fail_lib || g_fail_pipe)                 /* finding 120 */
-        printf("nvn_vk_fail: the driver refused %lld libraries (their pipelines made whole) and %lld whole pipelines (%lld draws left out); the \"THE DRIVER REFUSED\" lines name the stages\n",
-               (long long)g_fail_lib, (long long)g_fail_pipe, (long long)g_fail_draws);
-    if (D.has_gpl) {
-        double q = 1000.0 / (double)fq.QuadPart;
-        printf("nvn_vk_gpl: pair libraries compiled by the workers: %lld (%.0f ms of worker time; %lld of them asked for as shared vertex stage x fragment stage without a program of its own: %d such fragment stages, %d shared vertex stages); "
-               "PAIR LIBRARY COMPILED AT A DRAW (a hold): %lld, %.1f ms, longest %.2f ms; waited for at a draw or by a worker: %lld, %.1f ms | pipelines LINKED at a draw from ready libraries: %lld (%lld in fight frames), %.1f ms in all, longest %.2f ms; linked by workers: %lld, %.0f ms; %d fragment output libraries\n",
-               (long long)g_gpl_made, (double)g_gpl_made_tk * q, (long long)g_gpl_cross, g_nfo, g_nshvs, (long long)g_gpl_draw, (double)g_gpl_draw_tk * q, (double)g_gpl_draw_max * q, (long long)g_gpl_wait, (double)g_gpl_wait_tk * q,
-               (long long)g_gpl_dlink, (long long)g_gpl_dlink_fight, (double)g_gpl_dlink_tk * q, (double)g_gpl_dlink_max * q, (long long)g_gpl_link, (double)g_gpl_link_tk * q, g_nolib);
-    }
-    if (D.has_gpl) {
-        double q2 = 1000.0 / (double)fq.QuadPart;
-        printf("nvn_vk_feedback: the driver's creation feedback: stage libraries: %lld pipeline-cache HITS, %lld COMPILED NOW (%.0f ms of driver time), %lld without feedback | links: %lld hits, %lld compiled now (%.0f ms), %lld without feedback | "
-               "on the render thread in FIGHT frames: libraries %lld hits (%.1f ms) / %lld compiled (%.1f ms); links %lld hits (%.1f ms) / %lld not hits (%.1f ms)\n",
-               (long long)g_fb_hit[0], (long long)g_fb_miss[0], (double)g_fb_miss_ns[0] / 1e6, (long long)g_fb_none[0], (long long)g_fb_hit[1], (long long)g_fb_miss[1], (double)g_fb_miss_ns[1] / 1e6, (long long)g_fb_none[1],
-               (long long)g_fb_fhit[0], (double)g_fb_fhit_tk[0] * q2, (long long)g_fb_fmiss[0], (double)g_fb_fmiss_tk[0] * q2, (long long)g_fb_fhit[1], (double)g_fb_fhit_tk[1] * q2, (long long)g_fb_fmiss[1], (double)g_fb_fmiss_tk[1] * q2);
-    }
-    if (D.has_gpl) printf("nvn_vk_gpl: mode %s; pipelines linked again with optimisation by the workers: %lld of %lld queued, %.0f ms of worker time\n", gpl_sep() ? "2 (a library per stage)" : "1 (a library per stage pair)", (long long)g_gpl_opt_n, (long long)g_gpl_opt_q, (double)g_gpl_opt_tk * 1000.0 / (double)fq.QuadPart);
     {   /* [Recomps#1] finding 118 (nvn_vk_draw.c lr_record / lr_land) */
         LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-        printf("nvn_vk_linread: texels the game reads on the CPU: %lld read-backs recorded, %lld landed in guest memory (%.1f MB, %.1f ms of render-thread time), %lld dropped (texture finalized), %lld images of another kind, %lld over the per-buffer limit\n",
-               (long long)g_lr_recorded, (long long)g_lr_landed, (double)g_lr_bytes / 1048576.0, (double)g_lr_land_tk * 1000.0 / (double)fq.QuadPart, (long long)g_lr_dropped, (long long)g_lr_skipped, (long long)g_lr_full);
     }
-    printf("nvn_vk_skip: shader_wait = %s; draws left out because a stage or pipeline was not ready: %lld in %lld frames (stage not ready %lld, pipeline not ready %lld)\n", skip_on() ? "skip (near a fight)" : "hold (the default)", (long long)g_skip_n, (long long)g_skip_frames, (long long)g_skip_stage, (long long)g_skip_pipe);
-    if (g_pix_ready) printf("nvn_vk_prep: containers announced whole from the index: %lld because a pool was laid over their code, %lld because one of their programs was handed over (%lld of all these while IN A FIGHT), %lld variations queued; pools looked up: %lld found in the index, %lld not; programs handed over whose variation several files hold (no container named): %lld; header searches not made near a fight: %lld\n",
-                            (long long)g_pix_ann_pool, (long long)g_pix_ann_prog, (long long)g_pix_ann_fight, (long long)g_pix_ann_vars, (long long)g_pix_pool_hit, (long long)g_pix_pool_miss, (long long)g_pix_ambiguous, (long long)g_cs_skipped);
-    if (g_prep_state == 1 || g_prep_state == 2) { prep_line(g_prep_state == 2 ? "report (finished)" : "report (NOT finished)"); printf("nvn_vk_prep: fight frames that passed while it ran: %lld; times the render thread raised the workers' priority because it had to wait for one: %lld; loading-screen frames that also waited for the containers kept in memory: %lld, %.0f ms in all\n", (long long)g_prep_fight_frames, (long long)g_boosts, (long long)g_bar_keep_n, (double)g_bar_keep_tk * 1000.0 / (double)fq.QuadPart); }
-    printf("nvn_vk_barrier: loading-screen frames held for the workers: %lld, %.0f ms in all, longest %.0f ms, time-outs %lld | progress bar: %lld extra presents of a held loading screen, %lld normal frames with the thin bar (store / preparation running, no fight near)\n", (long long)g_bar_n, (double)g_bar_tk * 1000.0 / (double)fq.QuadPart, (double)g_bar_max * 1000.0 / (double)fq.QuadPart, (long long)g_bar_timeout, (long long)g_ovl_presents, (long long)g_ovl_frames);
-    for (int i = 0; i < g_rtlog_n; i++) printf("nvn_vk_rt: %d x %d (mip level %d), %d colour targets (first format 0x%x), depth format 0x%x: %lld passes, %lld of them in fight frames, first in frame %lld\n", g_rtlog[i].w, g_rtlog[i].h, g_rtlog[i].lv, g_rtlog[i].ncol, g_rtlog[i].cf, g_rtlog[i].df, g_rtlog[i].n, g_rtlog[i].fight, g_rtlog[i].first);
-    double k = 1000.0 / (double)fq.QuadPart;
-    LONG64 n = 0, t = 0;
-    for (int i = 0; i < H_N; i++) { n += g_hold_n[i]; t += g_hold_tk[i]; }
-    printf("nvn_vk: texture descriptor sets: %lld reused after a full comparison of their lists, %lld hash hits with a different list (given a set of their own); samplers given a dummy because the texture is of another kind than the shader declares: %lld\n", (long long)R.sets_reused, (long long)R.tset_collisions, (long long)R.dummy_kind);
-    printf("nvn_vk_m4: holds of the render thread at a draw: %lld, %.0f ms in all, longest %.1f ms (stage made at the draw %lld / %.0f ms, stage waited for %lld / %.0f ms, pipeline made at the draw %lld / %.0f ms, pipeline waited for %lld / %.0f ms)\n",
-           (long long)n, (double)t * k, (double)g_hold_max * k, (long long)g_hold_n[0], (double)g_hold_tk[0] * k, (long long)g_hold_n[1], (double)g_hold_tk[1] * k, (long long)g_hold_n[2], (double)g_hold_tk[2] * k, (long long)g_hold_n[3], (double)g_hold_tk[3] * k);
-    printf("nvn_vk_m4: fragment variants without early tests made ahead with their plain one (HL_VK_NOEARLY_AHEAD=0 off): %lld\n", (long long)g_ne_made);
-    printf("nvn_vk_m4: workers: %lld programs handed over, %lld stages made by them, %lld pipelines made by them; look-ahead: %lld pipelines and %lld draws with stages still to make sent ahead, %.0f ms of reading in all; blind prediction: %lld keys, %lld used; pass signatures %d; nvnProgramSetShaders held its caller %lld times, %.0f ms in all\n",
-           (long long)g_w_progs, (long long)g_w_stages, (long long)g_w_pipes, (long long)g_scan_pipes, (long long)g_scan_jobs, (double)g_tm[9] * k, (long long)g_pred_made, (long long)g_pred_used, g_nsig, (long long)g_set_held, (double)g_set_held_tk * k);
-    if (g_warm_thread || g_warm_total) printf("nvn_vk_warm: compiles of stages by Metal ahead in this run: %lld of %lld (%.0f ms each), %lld left out (a pipeline of the game had them compiled), %lld refused or without their files\n", (long long)g_warm_n, (long long)g_warm_total, g_warm_n ? (double)g_warm_tk * k / (double)g_warm_n : 0.0, (long long)g_warm_skip, (long long)g_warm_fail);
-    printf("nvn_vk_cscan: searches for a container header: %lld made (%lld given up at their time budget); answered by an interval a failed search had proved empty: %lld at once, %lld after looking at the steps above it\n", (long long)g_cs_search, (long long)g_cs_gaveup, (long long)g_cs_neg_hit, (long long)g_cs_neg_ext);
-    printf("nvn_vk_cscan: container scan %s: %lld containers scanned (%d known), %lld variations, %lld handed to the workers (%lld KB of code copied), %lld pairs found, %.0f ms of the guest threads' time; pipelines made for a container's pass signatures: %lld (counted in the keys above), background jobs %lld queued / %lld done\n",
-           g_cscan ? "on" : "off (HL_VK_CSCAN=0)", (long long)g_cs_scans, g_ncont, (long long)g_cs_vars, (long long)g_cs_jobs, (long long)(g_cs_bytes >> 10), (long long)g_cs_pairs, (double)g_cs_tk * k, (long long)g_cs_pred, (long long)g_bq_queued, (long long)g_bq_done);
+    if (g_prep_state == 1 || g_prep_state == 2) { prep_line(g_prep_state == 2 ? "report (finished)" : "report (NOT finished)"); }
+    for (int i = 0; i < g_rtlog_n; i++) {}
+    for (int i = 0; i < H_N; i++) { }
     rpt_end();
 }
 #undef printf
@@ -2763,27 +2677,17 @@ static void prep_marker_write(long long nstages) {
     if (mf) {
         fprintf(mf, "%d containers, %lld variations\n", g_prep_nfiles, nstages);
         fclose(mf);
-        printf("nvn_vk_prep: marker %s written: the next start skips the preparation\n", g_prep_marker);
-        fflush(stdout);
     }
 }
 static void pcache_write(PcWrite *w) {
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
     char tmp[176];
-    LONG64 t0 = tk();
     int ok = 0;
     snprintf(tmp, sizeof tmp, "%s.tmp", g_pcache_path);
     FILE *fp = fopen(tmp, "wb");
     if (fp) { ok = fwrite(w->data, 1, w->n, fp) == w->n; fclose(fp); if (ok) ok = MoveFileExA(tmp, g_pcache_path, MOVEFILE_REPLACE_EXISTING) != 0; }
-    LONG64 t1 = tk();
     if (w->where == 2) Sleep(300);                 /* the frame that was held behind the driver's lock has been presented by now */
-    printf("nvn_vk: pipeline cache %s: %llu KB, %s; vkGetPipelineCacheData %.0f ms (%s), on a thread of priority %d; file written in %.0f ms%s; longest time between two presented frames while the cache was read out: %.0f ms (frame %lld, %s)\n",
-           ok ? "saved" : "NOT SAVED (the file could not be written)", (unsigned long long)(w->n >> 10),
-           w->where == 0 ? "on the exit path" : w->where == 1 ? "by the render thread inside a held loading screen" : "BY THE PREPARATION THREAD DURING PLAY (HL_VK_PCSAVE=prep: the behaviour before session 12)",
-           (double)w->t_get * 1000.0 / (double)fq.QuadPart, w->one_call ? "one call" : "two calls: size, then data", w->prio, (double)(t1 - t0) * 1000.0 / (double)fq.QuadPart, w->where == 1 ? " by a thread of its own" : "",
-           (double)g_gap_max * 1000.0 / (double)fq.QuadPart, (long long)nvn_front_frame_next(), g_in_fight ? "IN A FIGHT" : "no fight");
     if (ok && w->marker) prep_marker_write(g_prep_nfiles ? (long long)g_prep_vars : (long long)g_jq_done);
-    fflush(stdout);
     free(w->data);
 }
 static DWORD WINAPI pcw_main(void *arg) { PcWrite *w = arg; pcache_write(w); free(w); return 0; }
@@ -2804,7 +2708,7 @@ static DWORD WINAPI pcprobe_main(void *arg) {
         int how;
         t = *src; t.lib = NULL; t.lib2 = NULL; t.lib_state = 0; t.lib2_state = 0; t.temp = 1;
         LONG64 t0 = tk();
-        stagelib_ensure(&t, 0, &how);
+        stagelib_get(&t, 0, &how);
         LONG64 dt = tk() - t0;
         if (t.lib) vkDestroyPipeline(V.device, t.lib, NULL);
         if (round < 20) { if (dt > g_pcprobe_before) g_pcprobe_before = dt; if (round == 19) SetEvent((HANDLE)arg); }      /* 20 calls before the read-out begins */
@@ -2820,7 +2724,7 @@ static void pcache_save_at(int where, int marker) {
     void *data = NULL;
     int one = 0;
     if (!g_pcache) return;
-    if (g_cpf_now) { static int said; if (!said++) { printf("nvn_vk: pipeline cache NOT saved: the driver faulted while making a pipeline from it in this run (Witch Time issue 368)\n"); fflush(stdout); } return; }
+    if (g_cpf_now) { return; }
     if (where == 0) {       /* session 14: the exit path rewrote the whole file (0.9 GB: 5-11 s with the window still there) even when nothing was added */
         const char *e = getenv("HL_VK_PCSAVE");
         WIN32_FILE_ATTRIBUTE_DATA fa0;
@@ -2828,11 +2732,8 @@ static void pcache_save_at(int where, int marker) {
         int have_file = GetFileAttributesExA(g_pcache_path, GetFileExInfoStandard, &fa0) && (fa0.nFileSizeLow || fa0.nFileSizeHigh);
         int small_cache = !have_file || (!fa0.nFileSizeHigh && fa0.nFileSizeLow < (128u << 20));
         if (have_file && !marker && added < (small_cache ? 1 : 8) && !(e && !strcmp(e, "always"))) {      /* under 8 new entries on a large cache: not worth 0.9 GB of writing (run s14prep1: 1 entry = 11 s of exit); small caches (< 128 MB) save any new creation */
-            printf("nvn_vk: pipeline cache NOT rewritten at exit: %lld creations were added since %s (under 8: not worth rewriting the file; HL_VK_PCSAVE=always writes it anyway)\n", (long long)added, g_pc_dirty_saved ? "the last save of this run" : "it was read at start");
-            fflush(stdout);
             return;
         }
-        printf("nvn_vk: pipeline cache: %lld creations since %s were not in it%s: written at exit\n", (long long)added, g_pc_dirty_saved ? "the last save" : "the start", marker ? " and the preparation's marker is due" : !have_file ? " and there is no file yet" : "");
     }
     g_pc_dirty_saved = g_pc_dirty;
     if (g_pcw_thread) { WaitForSingleObject(g_pcw_thread, where ? 0 : 60000); if (where && WaitForSingleObject(g_pcw_thread, 0) != WAIT_OBJECT_0) return; CloseHandle(g_pcw_thread); g_pcw_thread = NULL; }
@@ -2860,8 +2761,6 @@ static void pcache_save_at(int where, int marker) {
     if (probe) {
         LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
         g_pcprobe_stop = 1; WaitForSingleObject(probe, 30000); CloseHandle(probe); CloseHandle(ready);
-        printf("nvn_vk: TEST probe: a stage library made again from the same cache by another thread (normal priority): longest call %.1f ms in the 20 calls BEFORE the read-out, %.1f ms in the %lld calls DURING it (read-out %.0f ms)\n",
-               (double)g_pcprobe_before * 1000.0 / (double)fq.QuadPart, (double)g_pcprobe_max * 1000.0 / (double)fq.QuadPart, (long long)g_pcprobe_n, (double)(tk() - t0) * 1000.0 / (double)fq.QuadPart);
     }
     PcWrite *w = calloc(1, sizeof *w);
     w->data = data; w->n = n; w->marker = marker; w->where = where; w->one_call = one; w->prio = GetThreadPriority(GetCurrentThread()); w->t_get = tk() - t0;
@@ -3025,8 +2924,6 @@ static int cont_walk(uint64_t base, uint64_t size, int tag, int *njobs, uint64_t
                 if (data && data < size) data += base;
                 if (control < base || control + 0x760 > end || g32(control) != 0x98761234u) control = 0;
                 if (data < base || data + 0x40 > end) data = 0;
-                if (g_cscan_log && v == 0) { printf("nvn_vk_cscan:   variation 0 program %d stage slot %d: code struct at +%llx: %016llx %016llx %016llx %016llx | control +%llx, data +%llx\n", pi, st, (unsigned long long)(code - base),
-                                                    (unsigned long long)g64(code), (unsigned long long)g64(code + 8), (unsigned long long)g64(code + 16), (unsigned long long)g64(code + 24), (unsigned long long)(control ? control - base : 0), (unsigned long long)(data ? data - base : 0)); }
                 if (!control || !data) continue;
                 SSrc one;
                 int k = cont_stage(control, data, &one);
@@ -3065,7 +2962,7 @@ static int cont_walk(uint64_t base, uint64_t size, int tag, int *njobs, uint64_t
  * section. A container not met before is scanned whole. */
 void nvn_vk_container_seen(uint64_t control, uint64_t prog) {
     if (!g_cscan || !g_m4_on || !control || !prog) return;
-    if (g_cscan_log) { static LONG nl; if (InterlockedIncrement(&nl) <= 6) { printf("nvn_vk_cscan: control %llx, variation program %llx:", (unsigned long long)control, (unsigned long long)prog); for (int i = 0; i < 16; i++) printf(" %llx", (unsigned long long)g64(prog + (uint64_t)i * 8)); printf("\n"); } }
+    if (g_cscan_log) { static LONG nl; if (InterlockedIncrement(&nl) <= 6) { for (int i = 0; i < 16; i++) {} } }
     int from_pool = control == prog;               /* nvn_front_pool_made: a container's code section was given a pool */
     control = prog;                                /* the address the container is looked for around */
     if (from_pool && g_pix_ready) {                /* session 10: the pool's first code, looked up in the index of the game's containers: no header search needed */
@@ -3087,9 +2984,6 @@ void nvn_vk_container_seen(uint64_t control, uint64_t prog) {
             {   /* session 11: which pools the index does not know (first 12) */
                 static LONG nl;
                 if (InterlockedIncrement(&nl) <= 12) {
-                    const uint8_t *b = (const uint8_t *)(uintptr_t)control;
-                    printf("nvn_vk_prep: pool at %llx NOT in the index (frame %lld, %s): region of %llu KB from %llx; first words %02x%02x%02x%02x %02x%02x%02x%02x, at +0x30: %02x%02x%02x%02x %02x%02x%02x%02x\n", (unsigned long long)control, (long long)nvn_front_frame_next(), g_in_fight ? "IN A FIGHT" : "no fight",
-                           (unsigned long long)(mi.RegionSize >> 10), (unsigned long long)(uintptr_t)mi.BaseAddress, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[0x30], b[0x31], b[0x32], b[0x33], b[0x34], b[0x35], b[0x36], b[0x37]);
                 }
             }
         }
@@ -3141,7 +3035,7 @@ void nvn_vk_container_seen(uint64_t control, uint64_t prog) {
         static LONG nl, nl2;
         LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
         double ms = (double)(tk() - t0) * 1000.0 / (double)fq.QuadPart;
-        if (InterlockedIncrement(&nl) <= 40 || (ms > 2.0 && InterlockedIncrement(&nl2) <= 200)) { printf("nvn_vk_cscan: frame %lld: control %llx -> container %llx (%llu KB), %.1f ms%s\n", frame, (unsigned long long)control, (unsigned long long)base, (unsigned long long)(size >> 10), ms, from_pool ? " (pool)" : ""); fflush(stdout); }
+        if (InterlockedIncrement(&nl) <= 40 || (ms > 2.0 && InterlockedIncrement(&nl2) <= 200)) { }
     }
     if (!base) {
         EnterCriticalSection(&g_sh_lock);
@@ -3188,9 +3082,6 @@ void nvn_vk_container_seen(uint64_t control, uint64_t prog) {
         uint32_t no = g32(base + 0x10);
         char name[64] = "";
         if (no && no + 2 < size) snprintf(name, sizeof name, "%.60s", (const char *)(uintptr_t)(base + no));
-        printf("nvn_vk_cscan: container #%d \"%s\" at %llx, %llu KB, %d variations, %d queued (frame %lld, %s)%s\n", idx, name, (unsigned long long)base, (unsigned long long)(size >> 10), nvar, njobs, nvn_front_frame_next(),
-               g_in_fight ? "IN A FIGHT" : "no fight", nvar < 0 ? ": NOT UNDERSTOOD (no grsc block or variation array out of the file)" : "");
-        fflush(stdout);
     }
 }
 /* ---------------------------------------------------------------- Session 10: the PREPARATION, in the game, in the background
@@ -3219,17 +3110,11 @@ static int prepfile_cmp(const void *a, const void *b) { const PrepFile *x = a, *
 static void prep_line(const char *what) {
     PROCESS_MEMORY_COUNTERS_EX pm;
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
-    long long made = 0, libs = 0;
     memset(&pm, 0, sizeof pm); pm.cb = sizeof pm;
     K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&pm, sizeof pm);
     EnterCriticalSection(&g_sh_lock);
-    for (int i = 0; i < 4096; i++) for (VStage *v = g_vstage[i]; v; v = v->next) { if (v->ok) made++; if (v->lib) libs++; if (v->lib2) libs++; }
-    long long q = (long long)g_pq_queued, d = (long long)g_pq_done;
+    for (int i = 0; i < 4096; i++) for (VStage *v = g_vstage[i]; v; v = v->next) { }
     LeaveCriticalSection(&g_sh_lock);
-    printf("nvn_vk_prep: %s: %d of %d containers read, %lld variations, %lld of %lld done by the workers, %.1f s after its start (frame %lld, %s); stage variants in memory %lld, stage libraries %lld; process memory: %llu MB private, %llu MB working set\n",
-           what, g_prep_read, g_prep_nfiles, (long long)g_prep_vars, d, q, (double)((g_prep_t1 ? g_prep_t1 : tk()) - g_prep_t0) / (double)fq.QuadPart, (long long)nvn_front_frame_next(), g_in_fight ? "IN A FIGHT" : "no fight",
-           made, libs, (unsigned long long)(pm.PrivateUsage >> 20), (unsigned long long)(pm.WorkingSetSize >> 20));
-    fflush(stdout);
 }
 #undef printf
 static int prep_list(const char *dir) {
@@ -3323,7 +3208,6 @@ static DWORD WINAPI prep_main(void *arg) {
         if (sf) { if (!fgets(was, sizeof was, sf)) was[0] = 0; fclose(sf); }
         if (stamp[0] && was[0] && strcmp(stamp, was)) {
             stale = 1;
-            printf("nvn_vk_store: STALE: the container store in %s was made from another data.arc (%.60s now: %.60s): its files and the preparation's marker are removed, the store is built again\n", dir, was, stamp);
             if (prep_list(dir)) for (int i = 0; i < g_prep_nfiles; i++) { snprintf(path, sizeof path, "%s/%s", dir, g_prep_file[i].name); DeleteFileA(path); }
             DeleteFileA(g_prep_marker); g_prep_marked = 0;
             DeleteFileA(spath);
@@ -3339,15 +3223,12 @@ static DWORD WINAPI prep_main(void *arg) {
     if (stamp[0] && g_prep_nfiles && (stale ||GetFileAttributesA(spath) == INVALID_FILE_ATTRIBUTES)) { FILE *sf = fopen(spath, "wb"); if (sf) { fputs(stamp, sf); fclose(sf); } }
     if (!g_prep_nfiles) {
         g_prep_state = 3;
-        printf("nvn_vk_prep: NO PREPARATION: no *.bnsh / *.dat file in %s and none could be made from the game's data. A container the game hands over inside a fight will be translated and compiled at its draws.\n", dir);
         return 0;
     }
     g_prep_state = 0;
     qsort(g_prep_file, (size_t)g_prep_nfiles, sizeof g_prep_file[0], prepfile_cmp);
     snprintf(g_prep_dir, sizeof g_prep_dir, "%s", dir);
     {   /* the index: every stage code of every file -> its file (hashing only) */
-        LONG64 ti = tk();
-        long long bytes = 0;
         for (int i = 0; i < g_prep_nfiles && !g_m4_quit; i++) {
             snprintf(path, sizeof path, "%s/%s", dir, g_prep_file[i].name);
             FILE *fp = fopen(path, "rb");
@@ -3359,7 +3240,6 @@ static DWORD WINAPI prep_main(void *arg) {
                 g_pix_cur = i; g_pix_lo = 0;
                 cont_walk((uint64_t)(uintptr_t)buf, (uint64_t)n, -3, &nj, 0);
                 if (g_pix_lo && g_pix_lo + 1024 <= (uint64_t)(uintptr_t)buf + n) g_pix_pool[i] = fnv(0xcbf29ce484222325ULL, (const void *)(uintptr_t)g_pix_lo, 1024);
-                bytes += (long long)n;
                 {   uint32_t no = g32((uint64_t)(uintptr_t)buf + 0x10);
                     char nm[48] = "";
                     if (no && no + 40 < n) snprintf(nm, sizeof nm, "%.40s", (const char *)buf + no);
@@ -3371,11 +3251,9 @@ static DWORD WINAPI prep_main(void *arg) {
         }
         for (int i = 0; i < g_prep_keep && i < 1024; i++) g_pix_announced[i] = 1;      /* made into memory by this thread anyway */
         g_pix_ready = 1;
-        printf("nvn_vk_prep: index of the game's containers ready %.1f s after the start of the preparation (frame %lld): %d files, %lld MB, %lld (variation, file) entries, %lld of them a variation that another file holds too\n", (double)(tk() - ti) / (double)fq.QuadPart, (long long)nvn_front_frame_next(), g_prep_nfiles, bytes >> 20, (long long)g_pix_n, (long long)g_pix_shared);
-        fflush(stdout);
     }
     int todo = g_prep_marked && g_prep_nfiles > g_prep_keep ? g_prep_keep : g_prep_nfiles;      /* marked: an earlier run prepared everything; only the containers kept in memory */
-    if (getenv("HL_VK_PREP_LIMIT") && atoi(getenv("HL_VK_PREP_LIMIT")) > 0 && atoi(getenv("HL_VK_PREP_LIMIT")) < todo) { todo = atoi(getenv("HL_VK_PREP_LIMIT")); g_prep_limited = 1; printf("nvn_vk_prep: TEST: only the first %d containers are prepared (HL_VK_PREP_LIMIT): no marker will be written\n", todo); }
+    if (getenv("HL_VK_PREP_LIMIT") && atoi(getenv("HL_VK_PREP_LIMIT")) > 0 && atoi(getenv("HL_VK_PREP_LIMIT")) < todo) { todo = atoi(getenv("HL_VK_PREP_LIMIT")); g_prep_limited = 1; }
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     g_prep_t0 = tk();
     g_prep_state = 1;
@@ -3386,17 +3264,16 @@ static DWORD WINAPI prep_main(void *arg) {
      * s11n1 were of this kind: the fight's own screen layouts), (3) the others, largest first as before. Containers kept in
      * memory (HL_VK_PREP_KEEP, off) keep their old place: the first g_prep_keep of the size order. */
     static int ord[1024];
-    int no = 0, nlate = 0, nlay = 0;
+    int no = 0;
     {   FILE *lf = fopen(vkc_file("late_containers.txt"), "rb");
         char ln[80];
         while (lf && fgets(ln, sizeof ln, lf)) { ln[strcspn(ln, "\r\n")] = 0; for (int i = 0; i < g_prep_nfiles; i++) if (!strcmp(ln, g_prep_file[i].name)) g_prep_file[i].late = 1; }
         if (lf) fclose(lf);
     }
     for (int i = 0; i < g_prep_keep && i < g_prep_nfiles; i++) ord[no++] = i;
-    for (int i = g_prep_keep > 0 ? g_prep_keep : 0; i < g_prep_nfiles; i++) if (g_prep_file[i].late) { ord[no++] = i; nlate++; }
-    for (int i = g_prep_nfiles - 1; i >= (g_prep_keep > 0 ? g_prep_keep : 0); i--) if (!g_prep_file[i].late && g_prep_file[i].layout) { ord[no++] = i; nlay++; }
+    for (int i = g_prep_keep > 0 ? g_prep_keep : 0; i < g_prep_nfiles; i++) if (g_prep_file[i].late) { ord[no++] = i; }
+    for (int i = g_prep_nfiles - 1; i >= (g_prep_keep > 0 ? g_prep_keep : 0); i--) if (!g_prep_file[i].late && g_prep_file[i].layout) { ord[no++] = i; }
     for (int i = g_prep_keep > 0 ? g_prep_keep : 0; i < g_prep_nfiles; i++) if (!g_prep_file[i].late && !g_prep_file[i].layout) ord[no++] = i;
-    printf("nvn_vk_prep: order: %d file(s) whose pool an earlier run saw laid inside a fight, then %d layout-archive containers (smallest first), then %d others (largest first)\n", nlate, nlay, no - nlate - nlay);
     for (int oi = 0; oi < todo && !g_m4_quit; oi++) {
         int i = ord[oi];
         snprintf(path, sizeof path, "%s/%s", dir, g_prep_file[i].name);
@@ -3442,8 +3319,6 @@ static DWORD WINAPI prep_main(void *arg) {
         if (g_m4_quit && at) whole = 0;
     }
     g_prep_t1 = tk();
-    printf("nvn_vk_prep: into the cache only: %lld stage variants (%lld read from a record of an earlier run, the others translated now), %lld stage libraries compiled and released, %lld met again in a later variation, %lld left to the game's own path (already handed over); worker time: %.0f s stages, %.0f s libraries; at most %d workers at a time (%d in a fight)\n",
-           (long long)g_prep_stages, (long long)g_prep_fromrec, (long long)g_prep_libs, (long long)g_prep_dup, (long long)g_prep_had, (double)g_prep_tr_tk / (double)fq.QuadPart, (double)g_prep_lib_tk / (double)fq.QuadPart, g_prep_cap, g_prep_fight_cap);
     if (whole && g_prep_marked) { g_prep_state = 2; prep_line("FINISHED (the containers kept in memory; the rest was prepared by an earlier run)"); }
     else if (whole) {
         g_prep_state = 2;
@@ -3452,9 +3327,6 @@ static DWORD WINAPI prep_main(void *arg) {
          * owner's freeze). The render thread writes cache and marker inside the next held loading screen, or the exit path does. */
         if (getenv("HL_VK_PCSAVE") && !strcmp(getenv("HL_VK_PCSAVE"), "prep")) pcache_save_at(2, 1);
         else InterlockedExchange(&g_pcsave_want, 1);
-        printf("nvn_vk_prep: %d containers not understood; frames of a fight that passed while the preparation ran: %lld; %s\n", g_prep_bad, (long long)g_prep_fight_frames,
-               g_pcsave_want ? "the pipeline cache and the marker are written inside the next held loading screen or at exit (not by this thread during play)" : "pipeline cache written by this thread at once (HL_VK_PCSAVE=prep)");
-        fflush(stdout);
     } else prep_line("STOPPED before its end (the game is closing)");
     return 0;
 }
@@ -3470,9 +3342,7 @@ static DWORD WINAPI sweep_main(void *arg) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     while (!g_m4_quit) {
         Sleep(2000);
-        LONG64 t0 = tk();
-        long long steps = 0, frame0 = nvn_front_frame_next();
-        int fresh = 0;
+        long long frame0 = nvn_front_frame_next();
         uint64_t a = 0x10000;
         MEMORY_BASIC_INFORMATION mi;
         while (a < 0x7ffffffe0000ull && VirtualQuery((const void *)(uintptr_t)a, &mi, sizeof mi) && !g_m4_quit) {
@@ -3481,19 +3351,15 @@ static DWORD WINAPI sweep_main(void *arg) {
                 for (uint64_t p = (lo + 0xfff) & ~0xfffull; p + 0x40 <= hi; p += 0x1000) {
                     uint32_t hd[8];
                     SIZE_T got = 0;
-                    steps++;
                     if (!ReadProcessMemory(me, (const void *)(uintptr_t)p, hd, 32, &got) || got != 32) break;
                     if (hd[0] != 0x48534E42u || (hd[3] & 0xffff) != 0xFEFFu || hd[7] < 0x60 || hd[7] > (64u << 20)) continue;
                     int k;
                     for (k = 0; k < nseen; k++) if (seen[k].a == p && seen[k].size == hd[7]) break;
                     if (k < nseen || nseen == 4096) continue;
                     seen[nseen].a = p; seen[nseen++].size = hd[7];
-                    fresh++;
-                    if (hd[7] >= (256u << 10)) printf("nvn_vk_sweep: a container of %u KB is in memory at %llx, first seen by the sweep that began at frame %lld (%s)\n", hd[7] >> 10, (unsigned long long)p, frame0, fight_recent() ? "near a fight" : "no fight");
                 }
             a = hi;
         }
-        if (fresh) { printf("nvn_vk_sweep: sweep from frame %lld: %d new container headers (%d so far), %lld steps of 4 KB read in %.0f ms\n", frame0, fresh, nseen, steps, (double)(tk() - t0) * 1000.0 / (double)fq.QuadPart); fflush(stdout); }
     }
     return 0;
 }
@@ -3515,12 +3381,11 @@ static void prep_start(void) {
     if (mx_quadtest()) snprintf(kv + strlen(kv), sizeof kv - strlen(kv), "_q%d", mx_quadtest());      /* [issue 131] other fragment stages: prepared again */
     snprintf(g_prep_marker, sizeof g_prep_marker, "%s/prepared_v%u_%s%s_s%d_%s_%04x_%04x_%08x.txt", vkc_dir(), MX_VK_VERSION, noearly_ahead() ? "int2ne" : "int2" /* int2ne: the MX_FO_NO_EARLY variants too, so those players prepare once more */, kv, RS_ON ? 6 : 0 /* s6: "rs5" (TAA quad parity in mx_fcx, issue #94); s5: "rs4" (the dither's fetch in mx_tf, Affogato issue 126); s4: "rs3" (mx_fcx); s1: v0.5.1 and v0.5.2 prepared the unscaled fragment stages; s2: their scaled stages were "rs1", these are "rs2" (mx_fcs_y): those players prepare once more */, D.has_gpl && gpl_sep() ? "lib" : "nolib" /* a pass without libraries (HL_VK_PREP=1, run s10n0) must not make a later run with libraries skip theirs */, (unsigned)V.props.vendorID, (unsigned)V.props.deviceID, (unsigned)V.props.driverVersion);
     if (on && GetFileAttributesA(g_prep_marker) != INVALID_FILE_ATTRIBUTES && !(e && atoi(e) == 2)) {
-        printf("nvn_vk_prep: every container of the game's data was prepared for this GPU and driver by an earlier run (%s): only the %d container(s) kept in memory are made again, from their records (HL_VK_PREP=2 does everything again)\n", g_prep_marker, g_prep_keep > 0 ? g_prep_keep : 0);
         g_prep_marked = 1;
         /* session 11: the thread still runs: it makes the INDEX (hashing, under a second), so that a container is announced
          * whole at its loading screen on every start; it queues nothing (before: no thread, so no index, on a marked start) */
     }
-    if (!on || !g_m4_on) { printf("nvn_vk_prep: the preparation of every container is off (%s)\n", e && !atoi(e) ? "HL_VK_PREP=0" : "HL_VK_HANDOVER=0"); return; }
+    if (!on || !g_m4_on) { return; }
     g_prep_thread = CreateThread(NULL, 8 << 20, prep_main, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);      /* [Witch Time issue 368] 8 MB, as pw_main's */
 }
 /* `booside-runtime --prepare-shaders [folder]` (boot.c): no game, no window, no Vulkan device. Every *.bnsh file of the folder

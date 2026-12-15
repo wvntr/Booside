@@ -29,15 +29,13 @@
 #include "prompt_art.h"
 #include "tex_decode.h"
 
-int nnpad_mouse_cfg(float *sens, int *invert);              /* nnpad_sdl.c */
+int nnpad_mouse_cam(void);
 void nvn_gl_memory_written(uint64_t addr, uint64_t size);
 void prompts_tick(void);
 
 #define FMT_BC3 0x44
 enum { DOTS = 0, DOT_R, DOT_B, DOT_T, DOT_L, G_A, G_B, G_X, G_Y, G_L, G_R, G_ZL, G_ZR, G_SL, G_SR, G_DPAD, G_UP, G_DOWN, G_LEFT, G_RIGHT,
        G_PLUS, G_MINUS, G_PLUS2, G_MINUS2, G_HOME, G_GOLD, G_STICK, G_STICK_L, G_STICK_R, G_PRESS, G_PRESS_L, G_PRESS_R, G_STICK_UD, G_STICK2, NSEQ };
-static const uint16_t SEQ[NSEQ] = {0xe0aa, 0xe0ab, 0xe0ac, 0xe0ad, 0xe0ae, 0xe0e0, 0xe0e1, 0xe0e2, 0xe0e3, 0xe0e4, 0xe0e5, 0xe0e6, 0xe0e7, 0xe0e8, 0xe0e9, 0xe0ea, 0xe0eb,
-    0xe0ec, 0xe0ed, 0xe0ee, 0xe0ef, 0xe0f0, 0xe0f1, 0xe0f2, 0xe0f4, 0xe0fc, 0xe100, 0xe101, 0xe102, 0xe103, 0xe104, 0xe105, 0xe115, 0xe116};
 /* first: the page's first prompt (an index of SEQ) at x, y; gold: the font has U+E0FC; narrow: its U+E101..E105 are 66 wide,
  * not 72. A font's second page follows its first. */
 typedef struct { uint64_t hash; int size, rh, first, x, y, gold, narrow; } Page;
@@ -238,7 +236,7 @@ static void paint(int family, int by_letter, const uint8_t *rb) {
         for (size_t i = 0; i < sizeof pad / sizeof pad[0]; i++) PIC(pad[i][0], key(s, pad[i][1]));
         PIC(G_DPAD, keys(s, 12));
         PIC(G_STICK_L, keys(s, 16));
-        PIC(G_STICK_R, nnpad_mouse_cfg(NULL, NULL) ? mouse(s, 0) : keys(s, 20));
+        PIC(G_STICK_R, nnpad_mouse_cam() ? mouse(s, 0) : keys(s, 20));
     } else if (family >= 1 && family <= 3) {
         for (int b = 0; b < 16; b++) {
             int p = rb ? rb_physical_of(rb, b) : b;
@@ -386,7 +384,6 @@ static int astc_ok(void) {
         astc_rgba(px, blk);
         ok = ok && tex_decode_block_rgba8(FMT_ASTC4, blk, back, 16) == 0;
         for (int i = 0; ok && i < 64; i++) ok = abs(px[i] - back[i]) <= 34;      /* 4 weight steps */
-        if (!ok) printf("button prompts: the ASTC self-check failed, the game's button pictures stay\n");
     }
     return ok;
 }
@@ -485,7 +482,7 @@ static void paint_icons(int family, int by_letter, const uint8_t *rb, int all) {
             tex_deswizzle_level(L, 0, l->orig, lin);
             tex_decode_rgba8(L->format, lin, w, h, was);
             memcpy(rgba, was, n);
-            for (const Icon *ic = l->first; ic < ICONS + ICON_N && ic->hash == l->first->hash; ic++) if (symbol(s, family == 4 && ic->g == G_X ? G_A : ic->g, family, by_letter, rb))      /* X as a picture is "use this": with the keyboard that is A's key (nnhid.c kb_by_place) */
+            for (const Icon *ic = l->first; ic < ICONS + ICON_N && ic->hash == l->first->hash; ic++) if (symbol(s, family == 4 && ic->g == G_X ? G_A : ic->g, family, by_letter, rb))
                 stamp(rgba, was, w, h, ic, s, box);
             int x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3], bw = tex_format(L->format)->bw, bh = tex_format(L->format)->bh;
             for (int lv = 0; x1 > x0 && lv < L->levels; lv++) {      /* the blocks under the letters, at every level; rgba halves in place */
@@ -538,7 +535,6 @@ static void repaint(void) {                                    /* lock held */
     paint(g_want.family, g_want.by_letter, rb);
     paint_icons(g_want.family, g_want.by_letter, rb, 1);
     g_family = g_want.family; g_sig = g_want.sig; g_dirty = g_dirty_pages = 0;
-    printf("button prompts: %s%s%s\n", g_family == 2 ? "PlayStation" : g_family == 3 ? "Xbox" : g_family == 4 ? "keyboard" : "Switch", g_want.by_letter ? ", face buttons by printed letter" : "", g_want.has_rb ? ", custom controls" : "");
 }
 static DWORD WINAPI repaint_thread(void *p) {
     (void)p;
@@ -556,7 +552,7 @@ void prompts_tick(void) {
     int has_rb = family != 4 && in_play && nnpad_bind_live() && nnpad_bind_get(rb) && rb_valid(rb) && !rb_is_default(rb);
     uint64_t sig = (uint64_t)(by_letter + has_rb * 4) + 1;
     if (has_rb) for (int i = 0; i < 16; i++) sig = sig * 31 + rb[i];
-    if (family == 4) { for (int i = 0; i < KB_N; i++) sig = sig * 31 + (uint64_t)nnpad_kb_vk(i); sig = sig * 2 + (uint64_t)nnpad_mouse_cfg(NULL, NULL); }
+    if (family == 4) { for (int i = 0; i < KB_N; i++) sig = sig * 31 + (uint64_t)nnpad_kb_vk(i); sig = sig * 2 + (uint64_t)nnpad_mouse_cam(); }
     if (g_busy) return;                                        /* the repaint has the lock; the next poll looks again */
     AcquireSRWLockExclusive(&g_lock);
     for (Live *l = g_live; l < g_live + LIVE_MAX; l++) {

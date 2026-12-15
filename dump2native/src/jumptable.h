@@ -1,4 +1,4 @@
-// `br` jump tables decoded at lift time. A function with a `br` jumps through `L_dispatch: switch (jt)`;
+// `br` jump tables decoded at lift time. A function with a `br` jumps through `L_dispatch: switch (jt)`,
 // with a case for every instruction, every label is a merge point and clang optimises the function as one big loop.
 // A compiler's jump table is bounded and read-only, so its targets are known here:
 //
@@ -9,10 +9,10 @@
 //   add xT, xB, xE, lsl #s (or sxtw #s)
 //   br xT
 //
-// The load, the add and the `br` are one straight run; the table, the base and the bound are what a forward pass over
+// The load, the add and the `br` are one straight run. The table, the base and the bound are what a forward pass over
 // the function's branches proves on every path to them (registers x19-x29 kept across calls, as AAPCS64 and the
 // compiler that hoisted them there assume). The pass follows the decoded tables' own edges and is run again until
-// their targets stop changing. A function whose every `br` decodes switches over the union of their targets; any
+// their targets stop changing. A function whose every `br` decodes switches over the union of their targets. Any
 // other keeps the full list.
 #pragma once
 #include "lifter.h"
@@ -32,4 +32,4 @@ struct Tables {
 // statements the game's patching changed (taken as unknown), `pads` the landing pads (entries with unknown registers).
 Tables decode(const Image& im, int64_t entry, const Lines& lines, const std::unordered_set<int64_t>& edited, const std::vector<int64_t>& pads);
 
-} // namespace hl::lifter::jumptable
+}

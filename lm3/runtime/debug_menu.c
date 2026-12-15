@@ -1,4 +1,4 @@
-/* Luigi's Mansion 3's debug menu (LM3_DEBUG=1): the game's own level menu switched back on, and commands for tests.
+/* Luigi's Mansion 3 debug menu (LM3_DEBUG=1)
  *
  * What the retail game still has (main 79e5950f, offsets from its base):
  *   - DebugLevelMenu (object at +0x1c74780, made by the flow script's StartupLevelMenuState): a list of folders and of the
@@ -25,6 +25,7 @@
 #include <string.h>
 #include <math.h>
 #include "runtime.h"
+#include "gfx_options.h"
 #include "hostrt.h"
 
 int cxxrt_readable(uint64_t p, size_t n);                  /* nncxxrt.c */
@@ -64,7 +65,7 @@ static uint64_t top_state(void) { uint64_t m = r64(GSM); uint32_t n = r32(m); re
 static void request_state(uint64_t st) {
     uint64_t top = top_state(), q = r64(top + 8);
     uint32_t n = r32(top + 0x14);
-    if (!top || !q || !st || n >= 30) { printf("lm3dbg: no state change (top %llx, %u requests)\n", (unsigned long long)top, n); return; }
+    if (!top || !q || !st || n >= 30) { return; }
     struct Req { uint32_t cmd, pad; uint64_t st, arg; } *h = (struct Req *)(uintptr_t)q, v = {1, 0, st, 0};
     uint32_t i = n;
     h[i] = v;
@@ -114,32 +115,11 @@ static uint64_t component(uint64_t obj, uint32_t hash) {
     return 0;
 }
 
-/* the name behind a hash, when the program's own text has it (its read-only data, +0x13c87cb .. +0x1692000, hashed once) */
-static const char *name_of(uint32_t h) {
-    enum { N = 1 << 17 };
-    static struct { uint32_t h; const char *s; } *t;
-    static char hex[16];
-    if (!t && (t = calloc(N, sizeof *t)))
-        for (const char *p = (const char *)(uintptr_t)G(0x13c87cb), *e = (const char *)(uintptr_t)G(0x1692000); p < e; p += strlen(p) + 1) {
-            size_t n = strlen(p), k;
-            for (k = 0; k < n && p[k] > 0x20 && p[k] < 0x7f; k++) ;
-            if (n < 3 || n > 80 || k < n) continue;
-            uint32_t v = hash33(p), i = v & (N - 1);
-            while (t[i].s && t[i].h != v) i = (i + 1) & (N - 1);
-            t[i].h = v; t[i].s = p;
-        }
-    for (uint32_t i = h & (N - 1); t && t[i].s; i = (i + 1) & (N - 1)) if (t[i].h == h) return t[i].s;
-    snprintf(hex, sizeof hex, "#%08x", h);
-    return hex;
-}
 static void describe(uint32_t i) {
     uint64_t o = object_at(i);
-    if (!o) { printf("lm3dbg: no object %x\n", i); return; }
+    if (!o) { return; }
     uint64_t ti = r64(o + 0x20), hs = r64(ti + 0x20), m = r64(o + 0x58);
-    const float *p = m ? (const float *)(uintptr_t)(m + 0x30) : NULL;
-    printf("lm3dbg: object %x '%s' zone %u at %.1f %.1f %.1f:", i, name_of(r32(o + 0x30)), r32(o + 0x40), p ? p[0] : 0, p ? p[1] : 0, p ? p[2] : 0);
-    for (uint32_t k = 0; hs && k < r32(ti + 0x30) && k < 4096; k++) if (r32(hs + k * 4ull)) printf(" %s", name_of(r32(hs + k * 4ull)));
-    printf("\n");
+    for (uint32_t k = 0; hs && k < r32(ti + 0x30) && k < 4096; k++) if (r32(hs + k * 4ull)) {}
 }
 
 /* the `level` command's level, once the game is in its level menu: as the menu's A on it (choose, then start) */
@@ -158,40 +138,30 @@ static void run(Ctx *c, char *line) {
     unsigned long long v[9] = {0};
     int n = sscanf(line, "%31s %95[^\n]", cmd, arg);
     if (n < 1 || cmd[0] == '#') return;
-    printf("lm3dbg: > %s", line);
     if (!strcmp(cmd, "states")) {
         uint64_t m = r64(GSM);
-        for (uint32_t i = 0; i < r32(m); i++) { uint64_t s = r64(r64(m + 8) + i * 8ull); printf("lm3dbg: state %u: %s (%llx)\n", i, rstr(r64(s + 0x30)), (unsigned long long)s); }
+        for (uint32_t i = 0; i < r32(m); i++) { uint64_t s = r64(r64(m + 8) + i * 8ull); }
     } else if (!strcmp(cmd, "goto")) {
         for (size_t i = 0; i < sizeof STATES / sizeof STATES[0]; i++) if (!strcmp(arg, STATES[i].name)) { request_state(r64(G(STATES[i].off))); return; }
-        printf("lm3dbg: no state '%s'\n", arg);
     } else if (!strcmp(cmd, "levels")) {
         for (int i = 0; i < NLEVELS; i++) {
-            uint64_t e = LEVELS + i * 0x88ull, vt = r64(e), a[1] = {e};
-            printf("lm3dbg: level %3d: %-48s | %s\n", i, rstr(gcall(c, r64(vt), a, 1)), rstr(gcall(c, r64(vt + 8), a, 1)));
+            uint64_t e = LEVELS + i * 0x88ull, vt = r64(e);
         }
     } else if (!strcmp(cmd, "level")) {                    /* started from the level menu (level_start), the game's only way: from a level, by way of the menu */
         g_level = atoi(arg);
         if (top_state() != r64(G(0x1c69120))) request_state(r64(G(0x1c68da0)));     /* RestartIntoLevelMenuState */
     } else if (!strcmp(cmd, "ents")) {                     /* ents <component name>: the objects that have it */
         uint32_t h = hash33(arg);
-        int found = 0;
         for (uint32_t i = 0; i < 0x20000; i++) {
             uint64_t o = object_at(i);
             if (!o) continue;
             uint64_t cp = component(o, h), m = r64(o + 0x58);
             if (!cp) continue;
-            const float *p = m ? (const float *)(uintptr_t)(m + 0x30) : NULL;
-            printf("lm3dbg: object %5x '%s' zone %u at %.1f %.1f %.1f, %s %llx: %08x %08x %08x %08x", i, name_of(r32(o + 0x30)), r32(o + 0x40), p ? p[0] : 0, p ? p[1] : 0, p ? p[2] : 0,
-                   arg, (unsigned long long)cp, r32(cp + 0x10), r32(cp + 0x14), r32(cp + 0x18), r32(cp + 0x1c));
-            if (h == hash33("cogSpawner")) printf(" spawns '%s'", name_of(r32(cp + 0x10) != ~0u ? r32(cp + 0x10) : r32(cp + 0x14)));
-            printf("\n");
-            found++;
+            if (h == hash33("cogSpawner")) {}
         }
-        printf("lm3dbg: %d object(s) with %s (%08x)\n", found, arg, h);
     } else if (!strcmp(cmd, "spawn")) {                    /* spawn <object index, hex>: that object's cogSpawner spawns (cogSpawner::Spawn, +0x2e4980) */
         uint64_t o = object_at((uint32_t)strtoul(arg, NULL, 16)), a[1] = {o ? component(o, hash33("cogSpawner")) : 0};
-        if (!a[0]) { printf("lm3dbg: no spawner there\n"); return; }
+        if (!a[0]) { return; }
         describe((uint32_t)gcall(c, G(0x2e4980), a, 1) & 0x1ffff);
     } else if (!strcmp(cmd, "obj")) {                      /* obj <object index, hex>: its name, place and components */
         describe((uint32_t)strtoul(arg, NULL, 16));
@@ -200,15 +170,12 @@ static void run(Ctx *c, char *line) {
         for (unsigned long long i = 0; k >= 1 && i < (k > 1 ? v[1] : 8); i++) {
             uint64_t a = v[0] + i * 8, q = cxxrt_readable(a, 8) ? r64(a) : 0;
             const char *s = cxxrt_readable(q, 64) ? rstr(q) : "";
-            int text = s[0] >= 0x20 && s[1] >= 0x20 && s[2] >= 0x20;
-            printf("lm3dbg: %llx: %016llx%s%.60s\n", (unsigned long long)a, (unsigned long long)q, cxxrt_readable(a, 8) ? text ? "  \"" : "" : " (not readable)", text ? s : "");
         }
     } else if (!strcmp(cmd, "call")) {
         int k = sscanf(arg, "%llx %llx %llx %llx %llx %llx %llx %llx %llx", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]);
         if (k < 1) return;
         uint64_t a[8]; for (int i = 0; i < 8; i++) a[i] = v[i + 1];
-        printf("lm3dbg: x0 = %llx\n", (unsigned long long)gcall(c, v[0], a, k - 1));
-    } else printf("lm3dbg: unknown command\n");
+    }
 }
 static void commands(Ctx *c) {
     static const char *path; static int looked;
@@ -280,148 +247,321 @@ static int panel(Ctx *c, uint64_t pad) {
         uint64_t o = object_at(g_panel.sp[g_panel.sel - 1].obj), a[1] = {o ? component(o, hash33("cogSpawner")) : 0};
         uint64_t made = a[0] ? object_at((uint32_t)gcall(c, G(0x2e4980), a, 1) & 0x1ffff) : 0;
         g_panel.sp[g_panel.sel - 1].got = !made ? "(nothing)" : component(made, hash33("cogBoo")) ? "-> a Boo" : component(made, hash33("cogGhost")) ? "-> a ghost" : component(made, hash33("cogNest")) ? "-> a nest" : "-> an object";
-        printf("lm3dbg: spawner %x %s\n", g_panel.sp[g_panel.sel - 1].obj, g_panel.sp[g_panel.sel - 1].got); fflush(stdout);
     }
     panel_show();
     return 1;
 }
 
-/* ---- the hooks (lm3_imports.c) ---- */
+/* ---- hooks (lm3_imports.c) ---- */
 int lm3_debug_on(void) { static int on = -1; if (on < 0) { const char *e = getenv("LM3_DEBUG"); on = e && atoi(e); } return on; }
 /* before the game starts: it comes up in its level menu, not the title */
 void lm3_debug_boot(void) {
     if (!lm3_debug_on()) return;
     if (hash33("cogSpawner") != 0x9cacf4d8u) { printf("lm3dbg: self-check failed: the name hash is not the game's\n"); abort(); }      /* the constant main compares with (+0x1eafe8) */
     *(uint8_t *)(uintptr_t)G(0x1c70608) = 1;
-    printf("lm3dbg: LM3_DEBUG: the game starts in its debug level menu\n");
 }
-/* at player 1's pad read (its buttons), once a frame or more, on the game's main thread; 1 = the game gets an idle pad */
-/* Keyboard and mouse (a pad in use turns all of it off). He walks as on the console, the way the keys ask; while the
- * Strobulb or the Poltergust is in use he and the nozzle point at what is under the cursor. The angles and the run key
- * go to game_shim_eh.c, as if his controls had asked for them.
- * The point aimed at: the scene's depth under the cursor (nvn_vk_fsr.c). Luigi himself does not count: there it is what is
- * behind him (aim_depth). Without a depth the cursor's ray is followed to the floor plane at the nozzle's height, at most
- * AIM_REACH from him. */
-#define AIM_HEIGHT 1.0f
-#define AIM_REACH 4.0f
-#define AIM_SELF 0.6f                                                      /* nearer than this the direction jumps about: it is pushed away from the camera */
-#define AIM_BODY 1.1f                                                      /* he and the nozzle are within this of him */
-#define AIM_PITCH 0.87f                                                    /* the game's own limit, 50 degrees */
-#define AIM_AFTER 400                                                      /* ms he keeps facing it: the flash and the plunger go off as the button is let go */
-#define AIM_BUTTONS (1u << 0 | 1u << 2 | 1u << 3 | 1u << 6 | 1u << 7 | 1u << 8 | 1u << 9)      /* A X Y L R ZL ZR; not while there is something to use: X uses it */
-typedef struct { float m[64]; } GameCam;                                   /* game_shim_eh.c h_cam_update */
+#define NOZZLE_HEIGHT 0.64f
+#define NOZZLE_SIDE 0.23f
+#define BODY_SIZE 1.1f
+#define TOO_CLOSE 0.6f
+#define MAX_REACH 4.0f
+#define MAX_PITCH 0.87f
+#define ITEM_SNAP 0.11f
+#define ITEM_STICKY 0.6f
+#define ITEM_REACH 6.0f
+#define ITEM_DEPTH 0.25f
+#define ITEM_LIST 12.0f
+#define ROW_STEP (2.0f / 90)
+#define SAME_OBJECT 0.5f
+#define DEPTH_SMOOTH_MS 70.0f
+#define CROSSHAIR_SIZE 0.28f
+#define KEEP_AIMING_MS 400
+#define BUTTON_A (1u << 0)
+#define BUTTON_X (1u << 2)
+#define FULL_CHARGE 0.35f
+#define FLASH_MS 350.0f
+#define AIM_BUTTONS (BUTTON_A | BUTTON_X | 1u << 3 | 1u << 6 | 1u << 7 | 1u << 8 | 1u << 9)
+
+typedef struct { float m[64]; } GameCam;
 __declspec(dllimport) extern GameCam game_cam_ring[16];
 __declspec(dllimport) extern volatile uint64_t game_cam_seq;
-__declspec(dllimport) extern struct { uint64_t ctl; uint16_t heading, pitch; volatile uint8_t on, keys, run; volatile uint32_t asked; } game_aim;
-int display_cursor_ndc(float *x, float *y);                                /* display.c */
-int nvn_vk_cursor_row(int *at), nvn_vk_row_depth(int i, float *d);         /* nvn_vk_fsr.c */
-int nnhid_pad_in_use(void), nnhid_run_held(void);                          /* nnhid.c */
+__declspec(dllimport) extern struct { uint64_t character; uint16_t heading, pitch; volatile uint8_t aiming, keyboard, running, snappy; volatile uint32_t frames_played; } game_aim;
 __declspec(dllimport) extern volatile float game_speed;
-static uint64_t g_cog;                                                     /* the played Luigi's component this poll, 0 = none */
-static int g_use, g_doing;                                                  /* the button to use something hangs over it; he is doing a thing of its own (a door, a chest) */
-static int g_locked;                                                       /* talk, a gem found: the game leaves him no controls */
-int lm3_can_use(void) { return g_use && !g_doing && !g_locked; }                         /* nnhid.c: the key is X then, not A */
-int lm3_in_cutscene(void) { uint64_t s = top_state(); return s && !strcmp(rstr(r64(s + 0x30)), "NISState"); }      /* nnhid.c: Minus skips it */
-int lm3_in_control(void) {                                                 /* Luigi is being played: no menu, and his controls were read just now (nnhid.c) */
-    static uint32_t asked;
-    static ULONGLONG at;
-    if (game_aim.asked != asked) { asked = game_aim.asked; at = GetTickCount64(); }
-    return top_state() == r64(G(0x1c69280)) && GetTickCount64() - at < 200 && !g_doing && !g_locked;
+int display_cursor_ndc(float *x, float *y);
+void display_crosshair(float size, int on_item, float open, float fill, float flash, float rainbow);
+int nvn_vk_cursor_row(int *at), nvn_vk_row_depth(int row, int i, float *d);
+int nnhid_pad_in_use(void), nnhid_run_held(void);
+
+static int g_near_something;
+static int g_using;
+static int g_busy;
+static int g_in_control;
+static int g_locked;
+static float g_position[3];
+
+static int in_gameplay(void) { return top_state() == r64(G(0x1c69280)); }
+static const float *position_of(uint64_t object) {
+    uint64_t m = object ? r64(object + 0x58) : 0;
+    return m ? (const float *)(uintptr_t)(m + 0x30) : NULL;
 }
-/* Opening a door, with the walk and the camera into the next room, took 5.4 s; the pause menu's buttons slide out before the
- * next ones come. Both run on the game's own clock, only faster (game_shim_eh.c h_frame_timer). */
-#define DOOR_SPEED 1.6f
+
+int lm3_can_use(void) { return g_near_something && !g_busy && !g_locked; }
+int lm3_in_cutscene(void) { uint64_t s = top_state(); return s && !strcmp(rstr(r64(s + 0x30)), "NISState"); }
+int lm3_in_control(void) {
+    static uint32_t frames;
+    static ULONGLONG last_played;
+    if (game_aim.frames_played != frames) { frames = game_aim.frames_played; last_played = GetTickCount64(); }
+    return in_gameplay() && GetTickCount64() - last_played < 200 && !g_busy && !g_locked;
+}
+
+#define DOOR_SPEED 1.3f
 #define MENU_SPEED 1.8f
-#define DOOR_NEAR 2.0f
-static float g_at[3];                                                      /* where he stands */
-static int door_opening(void) {                                            /* a door is by him; not every door says it is being opened */
+#define DOOR_DISTANCE 2.0f
+static int is_plain_door_near(void) {
+    float nearest = DOOR_DISTANCE * DOOR_DISTANCE;
+    int plain = 0;
     for (uint32_t i = 0; i < 0x20000; i++) {
-        uint64_t o = object_at(i), d = o ? component(o, 0xe2df542cu) : 0;
-        uint64_t m = d ? r64(o + 0x58) : 0;
-        if (!m) continue;
-        const float *p = (const float *)(uintptr_t)(m + 0x30);
-        float x = p[0] - g_at[0], y = p[1] - g_at[1], z = p[2] - g_at[2];
-        if (x * x + y * y + z * z < DOOR_NEAR * DOOR_NEAR) return 1;
+        uint64_t o = object_at(i);
+        const float *p = o && component(o, 0xe2df542cu) ? position_of(o) : NULL;
+        if (!p) continue;
+        const float x = p[0] - g_position[0], y = p[1] - g_position[1], z = p[2] - g_position[2], d = x * x + y * y + z * z;
+        if (d < nearest) { nearest = d; plain = component(o, hash33("cogSpawner")) != 0; }
     }
-    return 0;
+    return plain;
 }
-void lm3_quicker(void) {                                                   /* every poll, after lm3_mouse_aim */
-    static int was, door;
-    int doing = g_cog && g_doing;
-    if (doing != was) door = doing && door_opening();
-    was = doing;
-    game_speed = door ? DOOR_SPEED : top_state() == r64(G(0x1c68ec0)) ? MENU_SPEED : 1.0f;      /* PausedState */
+void lm3_update_speed(void) {
+    static int was_using, opening_door;
+    if (g_using && !was_using) opening_door = is_plain_door_near();
+    was_using = g_using;
+    const int paused = top_state() == r64(G(0x1c68ec0));
+    const GfxOptions *o = gfx_options();
+    game_speed = g_using && opening_door && o->fast_doors && !lm3_in_cutscene() ? DOOR_SPEED : paused && o->fast_menus ? MENU_SPEED : 1.0f;
 }
-/* The view depth under the cursor, 0 = not known. A texel within AIM_BODY of Luigi may be him: the nearest ones left and
- * right of it that are not give the depth in between (linear in the depth buffer's values, so exact for a wall or floor). */
-static float aim_depth(const float *cam, const float *pos, float ny) {
-    const float *proj = cam + 16, *inv = cam + 48;
+
+static float raw_depth_at(const float *proj, int row, int i) {
+    float d;
+    return nvn_vk_row_depth(row, i, &d) ? proj[11] / (proj[10] + d) : 0.0f;
+}
+static float depth_at(const float *cam, const float *pos, float cursor_y, int row, int i, int n) {
+    const float *proj = cam + 16, *inv = cam + 48, t = raw_depth_at(proj, row, i);
+    const float ex = ((float)i / (float)(n - 1) * 2.0f - 1.0f) / proj[0], ey = (cursor_y + (float)row * ROW_STEP) / proj[5];
+    const float x = inv[3] - pos[0] + t * (inv[0] * ex + inv[1] * ey - inv[2]), y = inv[7] - pos[1] + t * (inv[4] * ex + inv[5] * ey - inv[6]);
+    return t > 0.0f && x * x + y * y >= BODY_SIZE * BODY_SIZE ? t : 0.0f;
+}
+static float depth_under_cursor(const float *cam, const float *pos, float cursor_y) {
+    const float *proj = cam + 16;
     int at, n = nvn_vk_cursor_row(&at), found[2];
-    float d, side[2];
+    if (!n) return 0.0f;
+    if (depth_at(cam, pos, cursor_y, 0, at, n) > 0.0f) {
+        const float column = ROW_STEP * proj[0] / proj[5] * (float)(n - 1) / 2.0f;
+        float t[81], front = 1e9f, sum = 0.0f;
+        int k = 0, used = 0;
+        for (int row = -4; row <= 4; row++) for (int col = -4; col <= 4; col++) {
+            if (row * row + col * col > 17) continue;
+            float d = depth_at(cam, pos, cursor_y, row, at + (int)lroundf((float)col * column), n);
+            if (d > 0.0f) { t[k++] = d; front = fminf(front, d); }
+        }
+        while (k--) if (t[k] < front + SAME_OBJECT) { sum += t[k]; used++; }
+        return sum / (float)used;
+    }
+    float side[2];
     for (int s = 0; s < 2; s++) {
         found[s] = -1;
         for (int i = at; i >= 0 && i < n; i += s ? 4 : -4) {
-            if (!nvn_vk_row_depth(i, &d)) continue;
-            float t = proj[11] / (proj[10] + d), ex = ((float)i / (float)(n - 1) * 2.0f - 1.0f) / proj[0], ey = ny / proj[5];
-            float x = inv[3] - pos[0] + t * (inv[0] * ex + inv[1] * ey - inv[2]), y = inv[7] - pos[1] + t * (inv[4] * ex + inv[5] * ey - inv[6]);
-            if (t > 0.0f && x * x + y * y < AIM_BODY * AIM_BODY) continue;
-            found[s] = i; side[s] = d;
-            break;
+            side[s] = depth_at(cam, pos, cursor_y, 0, i, n);
+            if (side[s] > 0.0f) { found[s] = i; break; }
         }
     }
     if (found[0] < 0 && found[1] < 0) return 0.0f;
-    if (found[0] < 0) d = side[1];
-    else if (found[1] < 0 || found[0] == found[1]) d = side[0];
-    else d = side[0] + (side[1] - side[0]) * (float)(at - found[0]) / (float)(found[1] - found[0]);
-    return proj[11] / (proj[10] + d);
-}
-void lm3_mouse_aim(Ctx *c, uint64_t out) {                                 /* out: player 1's NpadState, as the game gets it */
-    static ULONGLONG until;
-    float nx, ny;
-    game_aim.on = game_aim.keys = 0;
-    g_cog = 0; g_use = g_doing = g_locked = 0;
-    uint64_t handle = r64(G(0x1bd2cd8));
-    if (!handle || top_state() != r64(G(0x1c69280))) return;               /* GameplayState */
-    uint64_t o = object_at((uint32_t)gcall(c, G(0x356e90), &handle, 1) & 0x1ffff), m = o ? r64(o + 0x58) : 0;
-    uint64_t cog = o ? component(o, hash33("cogLuigi")) : 0;
-    if (!m || !cog) return;
-    game_aim.ctl = r64(cog + 0x88);
-    g_cog = cog;
-    g_doing = *(uint8_t *)(uintptr_t)(cog + 0xb2);
-    memcpy(g_at, (const void *)(uintptr_t)(m + 0x30), sizeof g_at);
-    uint64_t controls = r64(game_aim.ctl + 0x70);                          /* +0x78 of the object of game_shim_eh.c h_player_controls */
-    g_locked = controls && *(uint8_t *)(uintptr_t)(controls - 0x78 + 0x494);
-    uint64_t use = component(o, 0x15088e2cu);
-    g_use = use && r32(use + 0x20);                                        /* what he would use */
-    if (nnhid_pad_in_use()) return;
-    game_aim.run = (uint8_t)nnhid_run_held();
-    game_aim.keys = 1;
-    if (g_use || g_doing || g_locked) until = 0;
-    else if (r64(out + 8) & AIM_BUTTONS) until = GetTickCount64() + AIM_AFTER;
-    if (GetTickCount64() >= until || !game_cam_seq || !display_cursor_ndc(&nx, &ny)) return;
-    const float *cam = game_cam_ring[game_cam_seq & 15u].m, *proj = cam + 16, *inv = cam + 48, *pos = (const float *)(uintptr_t)m + 12;
-    float ex = nx / proj[0], ey = ny / proj[5], d[3], rx = inv[3] - pos[0], ry = inv[7] - pos[1], z = pos[2] + AIM_HEIGHT;
-    for (int r = 0; r < 3; r++) d[r] = inv[r * 4] * ex + inv[r * 4 + 1] * ey - inv[r * 4 + 2];      /* the cursor's ray from the camera, 1 long along its axis */
-    float t = aim_depth(cam, pos, ny), flat = d[0] * d[0] + d[1] * d[1];
-    float x = rx + t * d[0], y = ry + t * d[1], dist = sqrtf(x * x + y * y);
-    if (!(t > 0.0f)) {
-        if (flat < 1e-6f) return;                                          /* looking straight down */
-        t = -(rx * d[0] + ry * d[1]) / flat;                               /* where it passes nearest him */
-        float cx = rx + t * d[0], cy = ry + t * d[1];
-        t += sqrtf(fmaxf(0.0f, AIM_REACH * AIM_REACH - cx * cx - cy * cy) / flat);
-        if (d[2] < 0.0f) t = fminf(t, (z - inv[11]) / d[2]);
-        x = rx + t * d[0]; y = ry + t * d[1]; dist = sqrtf(x * x + y * y);
-    } else if (dist < AIM_SELF && flat > 1e-6f) {
-        float push = (AIM_SELF - dist) / sqrtf(flat);
-        x += push * d[0]; y += push * d[1]; dist = sqrtf(x * x + y * y);
-    }
-    if (!(t > 0.0f) || dist < 0.1f) return;
-    float up = fmaxf(-AIM_PITCH, fminf(AIM_PITCH, atan2f(inv[11] + t * d[2] - z, dist)));
-    game_aim.heading = (uint16_t)(int32_t)lroundf(atan2f(y, x) * (65536.0f / 6.2831853f));
-    game_aim.pitch = (uint16_t)(int32_t)lroundf(-up * (65536.0f / 6.2831853f));
-    game_aim.on = 1;
+    if (found[0] < 0) return side[1];
+    if (found[1] < 0 || found[0] == found[1]) return side[0];
+    const float a = 1.0f / side[0], b = 1.0f / side[1];
+    return 1.0f / (a + (b - a) * (float)(at - found[0]) / (float)(found[1] - found[0]));
 }
 
+static int is_within(uint64_t object, const float *pos, float reach) {
+    const float *p = position_of(object);
+    if (!p) return 0;
+    const float x = p[0] - pos[0], y = p[1] - pos[1], z = p[2] - pos[2];
+    return x * x + y * y + z * z < reach * reach;
+}
+static int is_on_screen(const float *proj, float sx, float sy, float distance, float cursor_y) {
+    int at, n = nvn_vk_cursor_row(&at), row = (int)lroundf((sy - cursor_y) / ROW_STEP), i = (int)((sx + 1.0f) / 2.0f * (float)(n - 1));
+    const int column = (int)(ROW_STEP * proj[0] / proj[5] * (float)n / 2.0f);
+    row = row < -3 ? -3 : row > 3 ? 3 : row;
+    for (int r = -1; n && r <= 1; r++) for (int c = -1; c <= 1; c++) {
+        const float t = raw_depth_at(proj, row + r, i + c * column);
+        if (t > 0.0f && fabsf(t - distance) < ITEM_DEPTH) return 1;
+    }
+    return !n;
+}
+
+static const float *item_near_cursor(const float *cam, const float *pos, float cursor_x, float cursor_y) {
+    static uint32_t ids[256], at, hash, last;
+    static int n;
+    if (!hash) hash = hash33("cogCollectable");
+    if (!at) {
+        int kept = 0;
+        for (int i = 0; i < n; i++) { uint64_t o = object_at(ids[i]); if (o && component(o, hash) && is_within(o, pos, ITEM_LIST)) ids[kept++] = ids[i]; }
+        n = kept;
+    }
+    for (uint32_t end = at + 0x2000; at < end && n < 256; at++) {
+        uint64_t o = object_at(at);
+        int known = 0;
+        if (!o || !component(o, hash) || !is_within(o, pos, ITEM_LIST)) continue;
+        for (int i = 0; i < n; i++) known |= ids[i] == at;
+        if (!known) ids[n++] = at;
+    }
+    if (at >= 0x20000 || n == 256) at = 0;
+
+    const float *best = NULL, *view = cam, *proj = cam + 16;
+    float nearest = ITEM_SNAP;
+    uint32_t found = 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t o = object_at(ids[i]);
+        const float *p = o && component(o, hash) ? position_of(o) : NULL;
+        if (!p || (!p[0] && !p[1]) || *(const uint8_t *)(uintptr_t)(r64(o + 0x58) + 0xdc)) continue;
+        float x = p[0] - pos[0], y = p[1] - pos[1], z = p[2] - pos[2], e[3];
+        if (x * x + y * y + z * z > ITEM_REACH * ITEM_REACH) continue;
+        for (int r = 0; r < 3; r++) e[r] = view[r * 4] * p[0] + view[r * 4 + 1] * p[1] + view[r * 4 + 2] * p[2] + view[r * 4 + 3];
+        if (e[2] > -0.1f) continue;
+        const float at_x = proj[0] * e[0] / -e[2], at_y = proj[5] * e[1] / -e[2];
+        float sx = (at_x - cursor_x) * proj[5] / proj[0], sy = at_y - cursor_y, d = sqrtf(sx * sx + sy * sy);
+        if (ids[i] == last) d *= ITEM_STICKY;
+        if (d < nearest && is_on_screen(proj, at_x, at_y, -e[2], cursor_y)) { nearest = d; best = p; found = ids[i]; }
+    }
+    last = found;
+    return best;
+}
+
+static int aim_from_nozzle(const float *pos, const float *eye, const float *ray, float depth, const float *item, float to[3]) {
+    const float nozzle = pos[2] + NOZZLE_HEIGHT, ex = eye[0] - pos[0], ey = eye[1] - pos[1], flat = ray[0] * ray[0] + ray[1] * ray[1];
+    float t = depth;
+    if (item) {
+        to[0] = item[0] - pos[0]; to[1] = item[1] - pos[1]; to[2] = item[2] - nozzle;
+        return to[0] * to[0] + to[1] * to[1] >= 0.01f;
+    }
+    if (!(depth > 0.0f)) {
+        if (flat < 1e-6f) return 0;
+        t = -(ex * ray[0] + ey * ray[1]) / flat;
+        float cx = ex + t * ray[0], cy = ey + t * ray[1];
+        t += sqrtf(fmaxf(0.0f, MAX_REACH * MAX_REACH - cx * cx - cy * cy) / flat);
+        if (ray[2] < 0.0f) t = fminf(t, (nozzle - eye[2]) / ray[2]);
+        if (!(t > 0.0f)) return 0;
+    }
+    to[0] = ex + t * ray[0]; to[1] = ey + t * ray[1]; to[2] = eye[2] + t * ray[2] - nozzle;
+    float dist = sqrtf(to[0] * to[0] + to[1] * to[1]);
+    if (depth > 0.0f && dist < TOO_CLOSE && flat > 1e-6f) {
+        float push = (TOO_CLOSE - dist) / sqrtf(flat);
+        to[0] += push * ray[0]; to[1] += push * ray[1];
+    }
+    return to[0] * to[0] + to[1] * to[1] >= 0.01f;
+}
+
+#define CONTROLS 0x110b2766u
+static int g_gooigi;
+static uint64_t controlled_character(void) {
+    static uint64_t last;
+    uint64_t list = r64(G(0x1bd2cd8)), ids = list ? r64(list + 8) : 0, first = 0, same = 0;
+    int first_i = 0, same_i = 0;
+    for (uint32_t i = 0; ids && i < r32(list) && i < 8; i++) {
+        uint64_t o = object_at(r32(ids + i * 4ull) & 0x1ffff), controls = o ? component(o, CONTROLS) : 0;
+        if (!controls || r32(controls + 0x544)) continue;
+        if (*(uint8_t *)(uintptr_t)(controls + 0x666)) { g_gooigi = i > 0; return last = o; }
+        if (!first) { first = o; first_i = (int)i; }
+        if (o == last) { same = o; same_i = (int)i; }
+    }
+    g_gooigi = (same ? same_i : first_i) > 0;
+    return last = same ? same : first;
+}
+
+static uint64_t read_character(uint64_t o, uint64_t character, const float *pos, ULONGLONG now) {
+    static ULONGLONG last_free;
+    uint64_t controls = component(o, CONTROLS), use = component(o, 0x15088e2cu);
+    uint64_t movement = r64(character + 0x38), action = r64(character + 0x88), how = movement ? r64(movement) : 0;
+    g_using = how == G(0x16b02f8);
+    g_in_control = *(uint8_t *)(uintptr_t)(controls + 0x479);      /* 0 on doors, dialogs, the Virtual Boo, celebrations, slams and the strobulb, theres more but im too lazy */
+    if (g_in_control || (how == G(0x16afae8) && action && r32(action + 0x30))) last_free = now;
+    g_busy = g_using || now - last_free > 500;
+    g_locked = *(uint8_t *)(uintptr_t)(controls + 0x494);
+    g_near_something = use && r32(use + 0x20);
+    memcpy(g_position, pos, sizeof g_position);
+    return how;
+}
+
+static void animate_crosshair(float size, int on_item, uint64_t o, ULONGLONG now) {
+    static ULONGLONG last, fired;
+    static int was_charging;
+    static float open, rainbow;
+    const uint64_t controls = component(o, CONTROLS), vacuum = component(o, 0x40fe1b29u);
+    const int resting = g_busy || g_locked || !vacuum;
+    const int charging = !resting && *(const uint8_t *)(uintptr_t)(controls + 0x400);
+    const int dark_light = !resting && *(const uint8_t *)(uintptr_t)(controls + 0x6d8);
+    const int vacuuming = !resting && r32(vacuum + 0xd8);
+    const int suction_shot = !resting && *(const uint8_t *)(uintptr_t)(vacuum + 0x310);
+    const float charge = charging ? *(const float *)(uintptr_t)(controls + 0x6ec) / FULL_CHARGE : 0;
+    if (was_charging && !charging && !resting && !g_in_control) fired = now;
+    was_charging = charging;
+    const float step = 1 - expf(-(float)(now - last) / 60.0f);
+    open += ((float)(vacuuming != 0) - open) * step;
+    rainbow += ((float)(dark_light != 0) - rainbow) * step;
+    last = now;
+    display_crosshair(suction_shot ? -1 : size, on_item | g_gooigi << 1, open, fmaxf(0, fminf(1, charge)), fmaxf(0, 1 - (float)(now - fired) / FLASH_MS), rainbow);
+}
+
+void lm3_mouse_aim(Ctx *c, uint64_t out) {
+    static ULONGLONG aim_until, last_played, aimed;
+    static uint32_t frames;
+    static float depth;
+    (void)c;
+    game_aim.aiming = game_aim.keyboard = game_aim.running = 0;
+    game_aim.snappy = 0;
+    g_near_something = g_busy = g_locked = g_in_control = g_using = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (game_aim.frames_played != frames) { frames = game_aim.frames_played; last_played = now; }
+
+    uint64_t o = in_gameplay() ? controlled_character() : 0, character = o ? component(o, 0x169064bdu) : 0;
+    const float *pos = position_of(o);
+    if (!pos || !character) { display_crosshair(0, 0, 0, 0, 0, 0); return; }
+    if (game_aim.character != character) aim_until = 0;
+    game_aim.character = character;
+    const uint64_t how = read_character(o, character, pos, now);
+    static int from_duck;
+    if (how == G(0x16afc60)) from_duck = 1;
+    else if (how != G(0x16afae8) && how != G(0x16aff88)) from_duck = 0;
+    if (how == G(0x16b01d0) || (from_duck && how != G(0x16afc60))) { display_crosshair(0, 0, 0, 0, 0, 0); return; }
+    if (nnhid_pad_in_use()) { display_crosshair(0, 0, 0, 0, 0, 0); return; }
+    const uint64_t vacuum = component(o, 0x40fe1b29u);
+    const int pulling = how == G(0x16b0060) || (vacuum && *(const uint8_t *)(uintptr_t)(vacuum + 0x308) && !*(const uint8_t *)(uintptr_t)(vacuum + 0x2f6));
+    game_aim.snappy = !pulling && gfx_options()->snappy_moves;
+    game_aim.running = gfx_options()->run_key ? nnhid_run_held() ? 2 : 1 : 0;
+    game_aim.keyboard = 1;
+
+    const uint32_t aim_buttons = g_near_something ? AIM_BUTTONS & ~(BUTTON_A | BUTTON_X) : AIM_BUTTONS;
+    if (g_busy || g_locked) aim_until = 0;
+    else if (r64(out + 8) & aim_buttons) aim_until = now + KEEP_AIMING_MS;
+    else if (g_near_something) aim_until = 0;
+
+    float cursor_x, cursor_y, ray[3], to[3];
+    if (!game_cam_seq || !display_cursor_ndc(&cursor_x, &cursor_y)) return;
+    const float *cam = game_cam_ring[game_cam_seq & 15u].m, *proj = cam + 16, *inv = cam + 48, eye[3] = {inv[3], inv[7], inv[11]};
+    for (int r = 0; r < 3; r++) ray[r] = inv[r * 4] * cursor_x / proj[0] + inv[r * 4 + 1] * cursor_y / proj[5] - inv[r * 4 + 2];
+    const float under = depth_under_cursor(cam, pos, cursor_y);
+    depth = depth > 0.0f && under > 0.0f && now - aimed < 200 ? depth + (under - depth) * (1 - expf(-(float)(now - aimed) / DEPTH_SMOOTH_MS)) : under;
+    aimed = now;
+    const float *item = !gfx_options()->item_snap ? NULL : item_near_cursor(cam, pos, cursor_x, cursor_y);
+    const int on_title = now - last_played > 1000;
+    animate_crosshair(on_title ? 0 : depth > 0.0f ? proj[5] * CROSSHAIR_SIZE / depth : 0.001f, item != NULL, o, now);
+
+    if (now >= aim_until || !g_in_control || pulling || !aim_from_nozzle(pos, eye, ray, depth, item, to)) return;
+    const float to_angle = 65536.0f / 6.2831853f, reach = fmaxf(TOO_CLOSE, sqrtf(to[0] * to[0] + to[1] * to[1]));
+    const float pitch = atan2f(to[2], sqrtf(reach * reach - NOZZLE_SIDE * NOZZLE_SIDE)), heading = atan2f(to[1], to[0]) + asinf(NOZZLE_SIDE / reach);
+    game_aim.heading = (uint16_t)(int32_t)lroundf(heading * to_angle);
+    game_aim.pitch = (uint16_t)(int32_t)lroundf(-fmaxf(-MAX_PITCH, fminf(MAX_PITCH, pitch)) * to_angle);
+    game_aim.aiming = 1;
+}
+
+/* runs when the game reads player 1's pad, at least once a frame. Returning 1 gives the game an idle pad */
 int lm3_debug_tick(Ctx *c, uint64_t pad) {
     static unsigned t;
     if (!(t++ & 7)) commands(c);

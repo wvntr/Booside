@@ -171,13 +171,13 @@ static int rt_mode(void) {
     }
     return g_rt_alt > 0 && (F.frame / g_rt_alt) % 2 ? 0 : g_rt_mode;
 }
-static void rt_off(const char *why) { printf("nvn_vk_rt: ray tracing is off: %s\n", why); fflush(stdout); H.ok = -1; }
+static void rt_off(const char *why) { H.ok = -1; }
 
 /* nvn_vk_draw.c vkd_device_info, before the features are read: asked for only when ray_tracing is on (nobody else's device changes) */
 static void **rt_device_exts(const VkExtensionProperties *dext, uint32_t ndext, void **tail) {
     static const char *const k[4] = {"VK_KHR_deferred_host_operations", "VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_EXT_transform_feedback"};
     if (!gfx_options()->ray_tracing) return tail;
-    for (int i = 0; i < 4; i++) if (!has_name(dext, ndext, k[i])) { printf("nvn_vk_rt: ray tracing requested, but the GPU or its driver has no %s: ray tracing is off\n", k[i]); return tail; }
+    for (int i = 0; i < 4; i++) if (!has_name(dext, ndext, k[i])) { return tail; }
     for (int i = 0; i < 4; i++) D.exts[D.next++] = k[i];
     g_rt_as.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR; *tail = &g_rt_as; tail = &g_rt_as.pNext;
     g_rt_rq.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR; *tail = &g_rt_rq; tail = &g_rt_rq.pNext;
@@ -726,7 +726,6 @@ static int rt_setup(void) {                        /* render thread, once */
     H.inst = rt_buf(RT_KEEP * RT_INST * sizeof(VkAccelerationStructureInstanceKHR), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, 1);
     H.em_buf = rt_buf(16 + 144 * 48, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
     H.ok = 1;
-    printf("nvn_vk_rt: hardware ray tracing (%s, experimental) is set up\n", (rt_mode() & 16) ? "path tracing" : "hybrid");
     return 1;
 }
 
@@ -1576,9 +1575,7 @@ static void rt_run(void) {
                 if (f) { fwrite(dm[i].map, 4, (size_t)H.w * H.h, f); fclose(f); }
                 vkDestroyBuffer(V.device, db[i], NULL); vmem_free(dm[i]);
             }
-            printf("nvn_vk_rt: TEST: run %lld dumped (%dx%d, %u triangles), projection rows:", (long long)H.runs, H.w, H.h, verts / 3);
-            for (int i = 16; i < 32; i++) printf(" %.5f", (double)m[i]);
-            printf("\n");
+            for (int i = 16; i < 32; i++) {}
             at = -1; cmd_begin();
         }
     }
@@ -1587,7 +1584,7 @@ static void rt_run(void) {
     b.srcSubresource.aspectMask = b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT; b.srcSubresource.layerCount = b.dstSubresource.layerCount = 1;
     b.srcOffsets[1].x = b.dstOffsets[1].x = H.w; b.srcOffsets[1].y = b.dstOffsets[1].y = H.h; b.srcOffsets[1].z = b.dstOffsets[1].z = 1;
     vkCmdBlitImage(R.cmd, H.img[RT_B].vt->img, VK_IMAGE_LAYOUT_GENERAL, va->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_NEAREST);
-    if (H.runs++ == 0) printf("nvn_vk_rt: first occlusion run: %d draws, %u triangles, occlusion image %dx%d, projection %.3f %.3f, depth terms %.5f %.5f\n", H.main.n, verts / 3, H.w, H.h, (double)m[16], (double)m[21], (double)m[26], (double)m[27]);
+    if (H.runs++ == 0) {}
 }
 
 /* a draw of the light pass: the light, read from its fragment stage's constants (c3). LM3's layouts, found by lining the
@@ -1679,7 +1676,7 @@ static RtRoom g_rt_room[RT_ROOMS]; static int g_rt_nroom = -1, g_rt_own;
 /* The light editor: F7 while the game runs shows the hand-placed lights of the room in view at the top left, and the numpad moves and
  * tunes the chosen one there and then (they show only with HL_RT_BAKE=0, as ever). F7 again writes the file (rt_rooms_save).
  * pcmenu.c reads the keys on the pad's thread, in this order (pcmenu_rt_edit: those held).
- * shortcut: the F2 debug list (lm3/runtime/debug_menu.c) and this share the one panel; the last to draw wins. */
+ * shortcut: the F2 debug list (lm3/runtime/debug_menu.c) and this share the one panel. The last to draw wins. */
 enum { RTE_F7, RTE_FWD, RTE_BACK, RTE_LEFT, RTE_RIGHT, RTE_UP, RTE_DOWN, RTE_BRIGHT, RTE_DIM, RTE_FAR, RTE_NEAR, RTE_NEW, RTE_DEL, RTE_NEXT, RTE_SPOT, RTE_COLOUR, RTE_WIDE, RTE_NARROW };
 extern volatile LONG pcmenu_rt_edit;
 void pcmenu_debug_list(const char *title, const char *const *rows, int n, int sel, const char *foot);      /* pcmenu.c */
@@ -1690,9 +1687,9 @@ static void rt_rooms_load(void) {
     const char *path = getenv("HL_RT_LIGHTS");
     snprintf(g_rt_path, sizeof g_rt_path, "%s", path && path[0] ? path : "rt_lights.txt");
     FILE *f = fopen(g_rt_path, "r");
-    char line[256], *keep = NULL; int nl = 0, full = 0;
+    char line[256], *keep = NULL; int full = 0;
     g_rt_nroom = 0;
-    if (!f) { if (path && path[0]) printf("nvn_vk_rt: HL_RT_LIGHTS: %s cannot be read\n", path); return; }
+    if (!f) { return; }
     while (fgets(line, sizeof line, f)) {
         RtRoom *r = g_rt_nroom ? &g_rt_room[g_rt_nroom - 1] : NULL;
         float v[11]; char nm[32];
@@ -1703,14 +1700,13 @@ static void rt_rooms_load(void) {
             for (int at = 0, used; !r->any && r->na < 4 && sscanf(line + at, r->na ? " %f %f %f%n" : " room %*s %f %f %f%n", &v[0], &v[1], &v[2], &used) == 3; at += used) memcpy(r->anchor[r->na++], v, 12);
             r->pre = keep; keep = NULL;
         } else if (!full && r && r->n < 16 && sscanf(line, " point %f %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) == 7) {
-            float *l = r->l[r->n++]; memset(l, 0, 48); memcpy(l, v, 28); nl++;
+            float *l = r->l[r->n++]; memset(l, 0, 48); memcpy(l, v, 28);
         } else if (!full && r && r->n < 16 && sscanf(line, " spot %f %f %f %f %f %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10]) == 11) {
-            float *l = r->l[r->n++]; memcpy(l, v, 12); memcpy(l + 3, v + 7, 16); l[7] = 1.0f; memcpy(l + 8, v + 3, 12); l[11] = cosf(v[6] * 3.14159265f / 180.0f); nl++;
+            float *l = r->l[r->n++]; memcpy(l, v, 12); memcpy(l + 3, v + 7, 16); l[7] = 1.0f; memcpy(l + 8, v + 3, 12); l[11] = cosf(v[6] * 3.14159265f / 180.0f);
         } else rt_str_add(&keep, line);
     }
     fclose(f);
     g_rt_tail = keep;
-    printf("nvn_vk_rt: %d lights placed by hand in %d rooms (%s); they count %s\n", nl, g_rt_nroom, g_rt_path, rt_bake() == 0.0f ? "now (HL_RT_BAKE=0)" : "only with HL_RT_BAKE=0");
 }
 /* the editor's save: the rooms as rt_rooms_load reads them, the file's other lines where they were; the file as it was before the
  * first save is kept as <file>.bak */
@@ -1737,12 +1733,7 @@ static int rt_rooms_save(void) {
 }
 /* TEST (HL_RT_LAMPLOG, HL_RT_CMD log): the camera and the game's lamps of this frame, where they stand in the world */
 static void rt_lamp_log(void) {
-    const float *m = H.cam.m;
-    printf("nvn_vk_rt: frame %lld: the camera is at %.2f %.2f %.2f (world), looking along %.2f %.2f %.2f; %d lamps of the game's\n", (long long)F.frame, m[51], m[55], m[59], -m[50], -m[54], -m[58], H.nl_frame == F.frame ? g_rt_own : 0);
     for (int i = 0; H.nl_frame == F.frame && i < g_rt_own; i++) {
-        const float *l = H.lamp[i];
-        printf("nvn_vk_rt: lamp %d at %.2f %.2f %.2f (world), reach %.1f, colour %.2f %.2f %.2f, %s%s\n", i, m[48] * l[0] + m[49] * l[1] + m[50] * l[2] + m[51], m[52] * l[0] + m[53] * l[1] + m[54] * l[2] + m[55],
-               m[56] * l[0] + m[57] * l[1] + m[58] * l[2] + m[59], l[3], l[8], l[9], l[10], l[13] > 1.5f ? "ramp" : l[13] > 0.5f ? "spot" : "point", l[15] >= 0.0f ? ", shadows" : "");
     }
 }
 /* into this frame's light list (rt_gi, before its upload): the rooms whose lamp is there; m: the frame's camera */
@@ -1788,7 +1779,7 @@ static void rt_edit(void) {
         E.note[0] = 0;
         if (!E.on) E.on = 1;
         else if (E.dirty && !rt_rooms_save()) snprintf(E.note, sizeof E.note, "cannot write %.50s", g_rt_path);      /* (stays open: the edits are not lost) */
-        else { if (E.dirty) printf("nvn_vk_rt: light editor: saved %s\n", g_rt_path); E.on = E.dirty = 0; pcmenu_debug_list("", NULL, -1, 0, NULL); }
+        else { E.on = E.dirty = 0; pcmenu_debug_list("", NULL, -1, 0, NULL); }
     }
     if (!E.on) return;
     if (g_rt_nroom < 0) rt_rooms_load();
@@ -1962,7 +1953,6 @@ static void rt_gi(VStage *fs) {
             FILE *f = fopen(path, "wb");
             if (f) { fwrite(dm.map, 8, (size_t)H.gw * H.gh, f); fclose(f); }
             vkDestroyBuffer(V.device, db, NULL); vmem_free(dm);
-            printf("nvn_vk_rt: TEST: bounce light run %lld dumped (%dx%d); %d colour textures in %d slots, %d ready\n", (long long)H.gi_runs, H.gw, H.gh, H.nslot - 1, RT_MATS, H.mats_known);
             at = -1; cmd_begin();
         }
     }
@@ -2013,12 +2003,9 @@ static void rt_gi(VStage *fs) {
                 if (f) { fwrite(dm[i].map, i ? 8 : 4, (size_t)vl->w * vl->h, f); fclose(f); }
                 vkDestroyBuffer(V.device, db[i], NULL); vmem_free(dm[i]);
             }
-            printf("nvn_vk_rt: TEST: light images of bounce light run %lld dumped (%dx%d), %d lights\n", (long long)H.gi_runs, vl->w, vl->h, H.nl);
-            for (int i = 0; i < H.nl; i++) printf("nvn_vk_rt: TEST: light %d: place %.2f %.2f %.2f reach %.2f start %.2f colour %.3f %.3f %.3f cone %.9g %.9g %.9g kind %g shadow from %.2f fade in %.2f %.2f texture slot %g\n", i,
-                                                  H.lamp[i][0], H.lamp[i][1], H.lamp[i][2], H.lamp[i][3], H.lamp[i][7], H.lamp[i][8], H.lamp[i][9], H.lamp[i][10], H.lamp[i][14], H.lamp[i][12], H.lamp[i][11], H.lamp[i][13], H.lamp[i][15], H.lamp[i][16], H.lamp[i][17], H.lamp[i][18]);
-            for (int i = 0; i < H.nl; i++) if (H.lamp[i][18] > 0.5f) { Tex *t = H.slot[(int)H.lamp[i][18]]; VTex *vt = t && !t->dead ? t->vk : NULL;
-                printf("nvn_vk_rt: TEST: light %d projects format 0x%x %dx%d target %d, image %s layout %d samples %d, scale %.3f, matrix", i, t->b.format, t->b.width, t->b.height, t->b.target, vt ? "made" : "NOT MADE", vt ? (int)vt->layout : -1, vt ? vt->samples : 0, H.lamp[i][19]);
-                for (int k = 24; k < 40; k++) printf(" %.3f", H.lamp[i][k]); printf("\n"); }
+            for (int i = 0; i < H.nl; i++) {}
+            for (int i = 0; i < H.nl; i++) if (H.lamp[i][18] > 0.5f) {
+                for (int k = 24; k < 40; k++) {} }
             at = -1; cmd_begin();
         }
     }
@@ -2054,9 +2041,7 @@ static void rt_gi(VStage *fs) {
         }
     }
     H.lb_n = 0;
-    if (H.gi_runs % 600 == 0) printf("nvn_vk_rt: the camera is at %.2f %.2f %.2f (world), looking along %.2f %.2f %.2f\n", m[51], m[55], m[59], -m[50], -m[54], -m[58]);
-    if (H.gi_runs++ % 600 == 0) printf("nvn_vk_rt: reflections: %lld runs so far (HL_RT_REFL); path-traced direct light: %lld runs (HL_RT_PT), %d lamps this frame, %d light draws not read\n", (long long)H.rf_runs, (long long)H.pt_runs, H.nl_frame == F.frame ? H.nl : 0, H.nl_skip);
-    if (H.gi_runs % 600 == 1) printf("nvn_vk_rt: bounce light run %lld: %dx%d traced, added to the light image at unit %u (%dx%d); lights read this frame %d, light draws not read %d; colour textures %d\n", (long long)H.gi_runs, H.gw, H.gh, un, vl->w, vl->h, H.nl_frame == F.frame ? H.nl : 0, H.nl_skip, H.mats_known);
+    if (H.gi_runs++ % 600 == 0) {}
 }
 
 /* before a shadowed light's draw (its stage is the rt_shadow_text one): that light's shadow, traced into H.mask */
@@ -2218,7 +2203,7 @@ static void rt_draw(VStage *fs, int potential) {
  *                 its camera (H.cam.m: view, projection, inverse view) in path.txt, so a script finds where a pixel stands. One GPU wait. */
 static void rt_depth_dump(const char *path) {
     VTex *vd = H.depth && !H.depth->dead && H.built == F.frame ? vt_get(H.depth) : NULL;
-    if (!vd) { printf("nvn_vk_rt: HL_RT_CMD depth: no depth this frame\n"); return; }
+    if (!vd) { return; }
     VMem dm; VkBuffer db = vbuf_new((uint64_t)vd->w * vd->h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &dm);
     VkBufferImageCopy c; memset(&c, 0, sizeof c);
     c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT; c.imageSubresource.layerCount = 1; c.imageExtent.width = (uint32_t)vd->w; c.imageExtent.height = (uint32_t)vd->h; c.imageExtent.depth = 1;
@@ -2256,9 +2241,7 @@ static void rt_cmd(void) {
         else if (!strcmp(l, "log")) rt_lamp_log();
         else if (sscanf(l, "depth %299s", a) == 1) rt_depth_dump(a);
         else if (!*l) continue;
-        printf("nvn_vk_rt: HL_RT_CMD: %s\n", l);
     }
-    fflush(stdout);
 }
 
 static void rt_present(void) {                     /* a frame ends (before fsr_present counts it) */
@@ -2271,16 +2254,13 @@ static void rt_present(void) {                     /* a frame ends (before fsr_p
         else if (name[0]) goto named;
         if (g_rt_mode & 16) snprintf(name, sizeof name, " - ray tracing: path tracing");
         else snprintf(name, sizeof name, " - ray tracing:%s%s%s%s%s", g_rt_mode & 1 ? " occlusion" : "", g_rt_mode & 2 ? " shadows" : "", g_rt_mode & 4 ? " bounce light" : "", (g_rt_mode & 12) == 12 ? " reflections" : "", g_rt_mode & 7 ? "" : " OFF");
-        printf("nvn_vk_rt: frame %lld:%s\n", (long long)F.frame, name + 2); fflush(stdout);
         if (key) pcmenu_note(name + 3);            /* issue 189: on screen too, a fullscreen window has no title */
         named: display_title_note = name;
         rt_edit();
         rt_cmd();
     }
     if (rt_on() && H.ok == 1 && F.frame % 600 == 599) {
-        printf("nvn_vk_rt: shadows: %d lights traced last frame, %d light stages take the mask, %d light draws without a known light in the window; casters: %d shadow maps' in the top level, %u triangles\n", H.lights, H.marked, H.nolight, H.casters, H.cast_tris); H.nolight = 0;
-        printf("nvn_vk_rt: %lld runs in %lld frames; last frame %d draws, %u triangles (static %u [%d draws], dyn %u; cache hits %lld misses %lld upgrades %lld); capture pipelines %d (%d stages cannot be captured); draws left out %lld, over the buffer %lld, frames kept for a ring wrap %lld\n",
-               (long long)H.runs, (long long)F.frame + 1, H.main.n, H.main.verts / 3, H.st.valid ? H.st.verts / 3 : 0u, H.st.valid ? H.st.n : 0, H.b_cnt[0] + H.b_cnt[1], (long long)H.st.hits, (long long)H.st.misses, (long long)H.st.upgrades, H.pipes, H.bad, (long long)H.left_out, (long long)H.over, (long long)H.stale);
+        H.nolight = 0;
         H.left_out = H.over = 0;
     }
 }

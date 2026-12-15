@@ -15,7 +15,7 @@ inline const std::vector<std::string> RUNTIME_SOURCES = {"lm3_imports.c", "promp
 
 // data the game library exports to the runtime besides the tables every game has (../runtime/game_shim_eh.c)
 inline const std::vector<std::string> EXPORTS = {"game_fsr_w", "game_fsr_h",  "game_fsr_phases", "game_mv_pairs", "game_rs_sx", "game_speed",
-                                                 "game_rs_sy", "game_cam_ring", "game_cam_seq",  "game_hide_hud", "game_hud_obj", "game_aim"};
+                                                 "game_rs_sy", "game_cam_ring", "game_cam_seq",  "game_hide_hud", "game_hud_obj", "game_aim", "game_sim_steps"};
 
 // ---- the one version this port handles
 inline constexpr const char* VERSION =
@@ -52,8 +52,8 @@ struct HostOverride { int64_t addr; const char* name; };
 extern const std::vector<HostOverride> HOST_OVERRIDES;
 
 // instruction patches of main, checked against the words the binary has (im.patches), and its frame counters
-void patches(lifter::Image& im); // throws Error
+void patches(lifter::Image& im);
 // lm3/lifter/fps_counters.txt: the store address of every site of main whose add counts the game time due
 std::unordered_set<int64_t> counters();
 
-} // namespace hl::game
+}

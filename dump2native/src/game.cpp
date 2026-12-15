@@ -5,7 +5,6 @@
 namespace hl::game {
 using lifter::Image;
 
-// lm3/lifter/fps_counters.txt, put here by CMake (gen/fps_counters_data.inc)
 static const char* const FPS_COUNTERS_TXT =
 #include "fps_counters_data.inc"
     ;
@@ -39,19 +38,19 @@ const std::vector<HostOverride> HOST_OVERRIDES = {
     {0x7100442a40, "taa_jitter"},
     // RenderCamera::Update (f_710067b130): publish the main 3D scene camera's matrices to game_cam_ring for upscaling and frame generation
     {0x710067b130, "cam_update"},
-    // the mouse aim: the heading step, the velocity of the two walks (reached through pointers) and the player's controls
     {0x710030ee40, "angle_step"},
     {0x710030ea80, "walk_step"},
     {0x710030fa70, "run_step"},
     {0x710033c510, "player_controls"},
     // not a function: the target of the bl patched in at 0x710073ff00 (Luigi's turn), see patches()
     {0x710073ff04, "luigi_turn"},
+    // not a function: the target of the bl patched in at 0x71007378b4 (the simulation's step), see patches()
+    {0x71007378b8, "sim_step"},
     // the HUD's two "which state now" functions (reached through pointers only): graphics.ini hud = off sends story play
     // to the state the game itself uses before the save's mbHUDUnlocked is set (#118)
     {0x71000cf8f0, "hud_state_a"},
     {0x71000cf9d0, "hud_state_b"},
     // the job system's "try to run one job" (0x71007a4354, 0x71007a9184, 0x71007a963c, 0x71007a9d0c): a try that ran
-    // nothing is a poll: it sleeps until a job is done
     {0x71007a91e0, "job_try"},
     // not a function: the target of the bl patched in at 0x71007a9d4c (JobGroup wait's last spin), see patches()
     {0x71007a9d50, "group_wait"},
@@ -71,11 +70,10 @@ void patches(Image& im) {
         {0x71007a9d4c, 0x91002268, 0x94000001, "job group wait spin: bl h_group_wait"},
         {0x71007a9d50, 0x88dffd08, 0xd503201f, "job group wait spin: nop"},
         {0x71007a9d54, 0x35ffffc8, 0xd503201f, "job group wait spin: nop"},
-        // the player state machine f_710073ab20 turns Luigi once a frame: heading (+0x98) += the turn its controls asked
-        // for (ldrh w9, [x20, #0x98]; add w8, w9, w8; strh w8, [x20, #0x98]). The load becomes a bl to h_luigi_turn (the
-        // mouse aim gives the heading itself) and the add a nop
         {0x710073ff00, 0x79413289, 0x94000001, "luigi turn: bl h_luigi_turn"},
         {0x710073ff04, 0x0b080128, 0xd503201f, "luigi turn: nop"},
+        {0x71007378b4, 0xb000a9ca, 0x94000001, "simulation step: bl h_sim_step"},
+        {0x71007378b8, 0x39157149, 0xd503201f, "simulation step: nop"},
     };
     for (const P& p : PATCHES) {
         std::optional<uint32_t> got;
@@ -103,4 +101,4 @@ std::unordered_set<int64_t> counters() {
     return out;
 }
 
-} // namespace hl::game
+}

@@ -124,7 +124,7 @@ static void remove_tree(const char *dir) {
  * else <exe folder>\..\mods; HL_MODS=none turns them off) that holds a romfs\ folder, itself or one level down (an
  * emulator pack's <mod>\romfs\..., or an archive unpacked into a folder of its own). Its files replace the game's file at
  * the same rom: path, or are added; the game sees them because it lists rom:/ at boot (CRI's loose files beside the CPKs).
- * Order: a mod whose name sorts later wins, as for the code mods (dump2native/src/pchtxt.rs). config\mods.ini (beside
+ * Order: a mod whose name sorts later wins, as for the code mods (dump2native/src/pchtxt.cpp). config\mods.ini (beside
  * controllers.ini): [mods] <name> = off leaves a mod out; [prompts] playstation = <name> / xbox = <name> names the button
  * prompt mods (else guessed from the folder name: a word starting ds4, ds5, dualshock, dualsense, playstation, ps4, ps5 /
  * xbox, or the word ps; so DS4Prompts / XBOXPrompts of the GameBanana prompt mod 360121 need no [prompts] line). Prompt
@@ -168,7 +168,7 @@ static void mods_ini_path(char *out) {                   /* beside controllers.i
     char *s = strrchr(tmp, '\\'), *s2 = strrchr(tmp, '/');      /* [witchtime] '/' on Linux, as graphics.ini (gfx_options.c) */
     if (s2 > s) s = s2;
     if (s) *s = 0;
-    if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(tmp, sizeof tmp, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is (in the launcher's process too) */
+    if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(tmp, sizeof tmp, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is */
     snprintf(out, MAX_PATH, "%s\\..\\config\\mods.ini", tmp);
 }
 /* mods.ini value of key in [sect] ("" when missing); trims blanks and a "; comment" after the value */
@@ -250,7 +250,7 @@ static void rom_mods_init(void) {
         char *s = strrchr(tmp, '\\'), *s2 = strrchr(tmp, '/');  /* [witchtime] '/' on Linux: build/booside-runtime/../mods was no folder */
         if (s2 > s) s = s2;
         if (s) *s = 0;
-        if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(tmp, sizeof tmp, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is (in the launcher's process too) */
+        if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(tmp, sizeof tmp, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is */
         strncat(tmp, "\\..\\mods", sizeof tmp - strlen(tmp) - 1);
     }
     if (!_fullpath(dir, tmp, MAX_PATH)) snprintf(dir, sizeof dir, "%s", tmp);
@@ -277,38 +277,30 @@ static void rom_mods_init(void) {
     mods_ini_get(ini ? ini : "", "prompts", "playstation", want[0], MAX_PATH);
     mods_ini_get(ini ? ini : "", "prompts", "xbox", want[1], MAX_PATH);
     char roots[64][MAX_PATH], prompt[MAX_PATH] = "";
-    int nroots = 0, nprompt = 0, chosen = -1;
+    int nroots = 0, chosen = -1;
     for (int i = 0; i < n; i++) {
         char val[32], mod[MAX_PATH], romfs[MAX_PATH];
         snprintf(mod, sizeof mod, "%s\\%s", dir, names[i]);
         if (!find_romfs(mod, romfs)) continue;            /* a code-only mod (exefs\): the build's mods step */
         mods_ini_get(ini ? ini : "", "mods", names[i], val, sizeof val);
         if (!_stricmp(val, "off") || !_stricmp(val, "0") || !_stricmp(val, "false") || !_stricmp(val, "no")) {
-            printf("romfs mods: %s is off (mods.ini)\n", names[i]);
             continue;
         }
         int fam = !_stricmp(names[i], want[0]) ? 2 : !_stricmp(names[i], want[1]) ? 3 : (want[0][0] || want[1][0]) ? 0 : mod_family(names[i]);
         if (fam) {                                        /* a button prompt mod: layered only when its family is chosen */
-            nprompt++;
             if (chosen < 0) chosen = nnpad_button_prompts();
             if (fam == chosen && !prompt[0]) snprintf(prompt, sizeof prompt, "%s", romfs);
-            else printf("romfs mods: %s holds %s button prompts, not used (button_prompts = %s)\n", names[i],
-                        fam == 2 ? "PlayStation" : "Xbox", chosen == 2 ? "playstation" : chosen == 3 ? "xbox" : chosen == 4 ? "keyboard" : "switch");
             continue;
         }
         if (nroots < 64) snprintf(roots[nroots++], MAX_PATH, "%s", romfs);
     }
     if (prompt[0]) snprintf(g_rom_mod[g_rom_mods++], MAX_PATH, "%s", prompt);
     for (int i = nroots - 1; i >= 0 && g_rom_mods < ROM_MOD_MAX; i--) snprintf(g_rom_mod[g_rom_mods++], MAX_PATH, "%s", roots[i]);
-    if (nroots + (prompt[0] != 0) > ROM_MOD_MAX) printf("romfs mods: more than %d mods with a romfs\\, the first ones by name are left out\n", ROM_MOD_MAX);
     for (int i = 0; i < g_rom_mods; i++) {
         int files = 0, repl = 0;
         mod_report(g_rom_mod[i], "", &files, &repl, 0);
-        printf("romfs mods: %s%s: %d files (%d replace the game's, %d added)\n", g_rom_mod[i] + strlen(dir) + 1,
-               !strcmp(g_rom_mod[i], prompt) ? " (button prompts)" : "", files, repl, files - repl);
         trace_printf("     romfs mod %d (first wins): %s, %d files, %d replace the game's\n", i, g_rom_mod[i], files, repl);
     }
-    if (g_rom_mods) printf("romfs mods: %d active from %s%s\n", g_rom_mods, dir, nprompt && !prompt[0] ? " (Switch button prompts)" : "");
     for (int i = 0; i < n; i++) free(names[i]);
     free(ini);
 }
@@ -329,10 +321,6 @@ static void tomb_add(Mount *m, const char *rel) {
     if (tomb_find(m, rel) >= 0) return;
     m->tomb = realloc(m->tomb, sizeof(char *) * (size_t)(m->tomb_n + 1));
     m->tomb[m->tomb_n++] = _strdup(rel);
-}
-static void tomb_remove(Mount *m, const char *rel) {
-    int i = tomb_find(m, rel);
-    if (i >= 0) { free(m->tomb[i]); m->tomb[i] = m->tomb[--m->tomb_n]; }
 }
 static void tomb_clear(Mount *m) { for (int i = 0; i < m->tomb_n; i++) free(m->tomb[i]); free(m->tomb); m->tomb = NULL; m->tomb_n = 0; }
 
@@ -530,7 +518,6 @@ static void journal_recover(const char *root) {
     snprintf(marker, sizeof marker, "%s.commit", root);
     if (exists(marker)) {
         int n = journal_apply(marker);
-        printf("nn::fs: a commit of %s was interrupted after it was decided: finished now (%d changes)\n", root, n);
         trace_printf("     fs journal: interrupted commit of %s rolled forward (%d changes)\n", root, n);
     }
     snprintf(pat, sizeof pat, "%s.*", root);
@@ -647,7 +634,6 @@ static void fs_Commit(Ctx *c) {                          /* (const char *mount n
     trace_printf("     fs commit \"%s\": %s (%d changes)\n", name, ok ? "ok" : "FAILED", changes);
     if (!ok) console_log('E', "FileSystem Save", "The save could not be written (Windows error %lu)", GetLastError());
     else if (changes) console_log('I', "FileSystem Save", "Saved");
-    if (!ok) printf("nn::fs::Commit(\"%s\") failed on the host (Windows error %lu); the committed save data is unchanged or will be completed at the next mount\n", name, GetLastError());
     RET(ok ? 0 : RESULT_GENERIC_FAILURE);
 }
 static void fs_ok(Ctx *c) { RET(0); }
@@ -725,7 +711,7 @@ static void fs_OpenFile(Ctx *c) {                     /* (FileHandle *out, const
         trace_printf("     fs open \"%s\" mode %d -> %s%s%s\n", STR(1), (int)A2, r == RESULT_NOT_MOUNTED ? "NOT MOUNTED" : r ? "NOT FOUND" : "ok",
                      modded ? ", from the romfs mod " : "", modded ? path : "");
     {   static int on = -1; if (on < 0) on = getenv("HL_FSLOG") != NULL;       /* D2 debug: every open on stdout */
-        if (on) printf("fslog: open \"%s\" mode %d -> %s\n", STR(1), (int)A2, r ? "NOT FOUND" : "ok"); }
+        }
     if (r) { wr64(A0, 0); RET(r); return; }
     open_remember(h, (int)(A2 & 7), m);
     wr64(A0, (uint64_t)h);
@@ -757,13 +743,11 @@ static void fs_ReadFile(Ctx *c) {                     /* (handle, offset, buffer
     if (InterlockedIncrement(&g_read_log) <= 60)
         trace_printf("     fs read offset %llx size %llx -> %llx bytes  from=%llx\n", (unsigned long long)A1,
                      (unsigned long long)A3, (unsigned long long)got, (unsigned long long)c->x[30] - 4);
-    if (got != A3 && getenv("HL_FSLOG")) printf("fslog: ReadFile SHORT handle %llx offset %llx size %llx got %llx from=%llx\n", (unsigned long long)A0, (unsigned long long)A1, (unsigned long long)A3, (unsigned long long)got, (unsigned long long)c->x[30] - 4);   /* D2 debug */
     RET(got == A3 ? 0 : RESULT_OUT_OF_RANGE);            /* this overload must read exactly `size` bytes */
 }
 static void fs_ReadFileCount(Ctx *c) {                /* (size_t *outRead, handle, offset, buffer, size) */
     uint64_t got = read_at((HANDLE)A1, (int64_t)A2, (void *)(uintptr_t)A3, A4);
     wr64(A0, got);
-    if (got != A4 && getenv("HL_FSLOG")) printf("fslog: ReadFile(count) SHORT handle %llx offset %llx size %llx got %llx from=%llx\n", (unsigned long long)A1, (unsigned long long)A2, (unsigned long long)A4, (unsigned long long)got, (unsigned long long)c->x[30] - 4);   /* D2 debug */
     RET(0);
 }
 static void fs_WriteFile(Ctx *c) {                    /* (handle, offset, buffer, size, option) */
@@ -877,9 +861,7 @@ static void fs_GetEntryType(Ctx *c) {                 /* (DirectoryEntryType *ou
     wr32(A0, is_dir(path) ? 0 : 1);
     RET(0);
 }
-static void fs_OpenDirectory(Ctx *c) { wr64(A0, 0); RET(RESULT_PATH_NOT_FOUND); }   /* replaced by nnfsdir.c */
-static void fs_false(Ctx *c) { RET(0); }
-
+static void fs_OpenDirectory(Ctx *c) { wr64(A0, 0); RET(RESULT_PATH_NOT_FOUND); }
 /* ---- self-test of the mount table and of the save data journal, in a scratch folder under %TEMP% (HL_SDK_SELFTEST) */
 uint32_t fs_mount_plain(const char *name, const char *host_dir) { fs_roots(); return mount_add(name, MK_PLAIN, host_dir); }
 static int st_host_is(const char *path, const char *text) {

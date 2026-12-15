@@ -294,7 +294,7 @@ static void selftest(void) {
  * HL_LIFT_SKIP=<text>[,<text>...] keeps the host handler of the names containing one of the texts. */
 #include "sdklift_install.h"
 static void install_lifted(void) {
-    int n = (int)(sizeof sdk_install_names / sizeof sdk_install_names[0]), ok = 0, skipped = 0;
+    int n = (int)(sizeof sdk_install_names / sizeof sdk_install_names[0]);
     const char *off = getenv("HL_LIFT_INSTALL"), *skip = getenv("HL_LIFT_SKIP");
     if (!sdk_image_ready() || (off && atoi(off) == 0)) return;
     for (int i = 0; i < n; i++) {
@@ -305,11 +305,9 @@ static void install_lifted(void) {
             snprintf(buf, sizeof buf, "%s", skip);
             for (char *t = strtok(buf, ","); t; t = strtok(NULL, ",")) if (strstr(sdk_install_names[i], t)) skip_this = 1;
         }
-        if (skip_this) { skipped++; continue; }
-        if (sdk_install(sdk_install_names[i])) ok++;
-        else printf("sdklift: %s is in sdklift_install.h but was not lifted or is not an import\n", sdk_install_names[i]);
+        if (skip_this) { continue; }
+        if (sdk_install(sdk_install_names[i])) {}
     }
-    printf("sdklift: %d host re-implementations replaced by the real SDK code (%d kept by HL_LIFT_SKIP)\n", ok, skipped);
 }
 
 void register_sdk2_imports(void) {

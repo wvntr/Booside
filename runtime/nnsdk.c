@@ -31,7 +31,7 @@ void host_clock_caller(const char *what, uint64_t lr) {
     if (on < 0) on = getenv("HL_TICK_CALLERS") != NULL;
     if (!on) return;
     for (int i = 0; i < n && i < 512; i++) if (seen[i] == lr) return;
-    if (n < 512) { seen[n++] = lr; printf("clock caller: %s from %llx\n", what, (unsigned long long)lr); }
+    if (n < 512) { seen[n++] = lr; }
 }
 static void os_GetSystemTick(Ctx *c) {
     LARGE_INTEGER now, freq;
@@ -77,7 +77,7 @@ static void os_GetCurrentThread(Ctx *c) { RET(g_main_thread); }
 /* 0 handheld, 1 console (docked). Track O: console_mode = handheld in config\graphics.ini (gfx_options.c) answers 0. */
 static void oe_GetOperationMode(Ctx *c) {
     static int mode = -1;
-    if (mode < 0) { mode = gfx_options()->handheld ? 0 : 1; printf("nn::oe::GetOperationMode: %s (graphics.ini console_mode), first asked from %llx\n", mode ? "docked" : "handheld", (unsigned long long)c->x[30]); }
+    if (mode < 0) { mode = gfx_options()->handheld ? 0 : 1; }
     RET(mode);
 }
 static void oe_GetDesiredLanguage(Ctx *c) { RET(0x7469); }           /* LanguageCode "it" */
@@ -223,8 +223,7 @@ uint32_t fr_check_user(Ctx *c, uint64_t uid);               /* nnnet.c */
 
 /* ---- nn::mem::StandardAllocator: backed by the host heap. The region the game hands to
  * Initialize is left untouched; its size is only remembered for GetTotalFreeSize. */
-static uint64_t g_std_alloc_size = 0x10000000;
-static void stdalloc_Initialize(Ctx *c) { g_std_alloc_size = A2; }
+static void stdalloc_Initialize(Ctx *c) { }
 static void stdalloc_Allocate(Ctx *c) { RET(_aligned_malloc(A1 ? (size_t)A1 : 1, 16)); }
 static void stdalloc_AllocateAligned(Ctx *c) { RET(_aligned_malloc(A1 ? (size_t)A1 : 1, A2 < 16 ? 16 : (size_t)A2)); }
 static void stdalloc_Free(Ctx *c) { _aligned_free((void *)(uintptr_t)A1); }

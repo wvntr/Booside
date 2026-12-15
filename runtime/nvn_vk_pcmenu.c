@@ -1,5 +1,5 @@
-/* [witchtime] The PC settings menu on the screen (Vulkan; included by nvn_vk.c after nvn_vk_draw.c). pcmenu.c draws its window into
- * BGRA pixels on the CPU when its content changes (Dear ImGui); here they are copied over the presented picture (after the game's frame, the
+/* [witchtime] The PC settings menu on the screen (Vulkan, included by nvn_vk.c after nvn_vk_draw.c). pcmenu.c draws its window into
+ * BGRA pixels on the CPU when its content changes (Dear ImGui). Here they are copied over the presented picture (after the game's frame, the
  * bars and the first-run text: never into the game's textures), at the size of the window.
  *   - nvn_vk_pcmenu_job: a job of the render thread that pcmenu.c posts about 60 times a second while the menu holds the game:
  *     the work the menu asks for (a sampler flush for anisotropic filtering / texture detail, the present mode for vsync, the images and stages of a new resolution scale), the panel's pixels
@@ -54,9 +54,8 @@ void nvn_vk_pcmenu_job(void *arg) {
     if (work & 1) {      /* anisotropic filtering, texture_lod_bias: new samplers from now on; the old ones may still be named by cached descriptor sets */
         if (g_nsmp_old + g_nsmp <= (int)(sizeof g_smp_old / sizeof g_smp_old[0])) {
             for (int i = 0; i < g_nsmp; i++) g_smp_old[g_nsmp_old++] = g_smp[i].s;
-            printf("pcmenu: %d samplers made again from now on (anisotropic_filtering %d, texture_lod_bias %.2f)\n", g_nsmp, gfx_options()->aniso, gfx_options()->texture_lod_bias);
             sampler_table_reset();
-        } else printf("pcmenu: too many samplers kept already: anisotropic_filtering applies to new samplers only (all at the next start)\n");
+        }
     }
     if (work & 2) { present_mode_pick(); if (V.swapchain) swapchain_destroy(); InterlockedIncrement64(&g_vk_recreated); }
     if (work & 4) rs_apply();
@@ -102,7 +101,7 @@ static void pcm_vk_draw(VkImage tgt) {
     st->serial = pcm_cmd_serial();
     if (g_pcm_shot.pending == -1) {
         g_pcm_shot.pending = 0;
-        if (V.hdr || !g_sc_src) { if (!g_pcm_shot.said++) printf("pcmenu: HL_PCMENU_SHOT: the swapchain images cannot be read (no TRANSFER_SRC, or HDR): no picture\n"); return; }
+        if (V.hdr || !g_sc_src) { if (!g_pcm_shot.said++) {} return; }
         uint64_t need = (uint64_t)W * H * 4;
         if (need > g_pcm_shot.size) {
             if (g_pcm_shot.buf) { vkDestroyBuffer(V.device, g_pcm_shot.buf, NULL); vmem_free(g_pcm_shot.mem); }

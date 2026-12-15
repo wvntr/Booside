@@ -137,7 +137,7 @@ int selected_level(Target t) {
         char* end = nullptr;
         long v = std::strtol(e, &end, 10);
         while (end && (*end == ' ' || *end == '\t')) end++;
-        if (end != e && !*end && v >= 0 && v <= 255) return (int)v; // as parse::<u8> of the trimmed text
+        if (end != e && !*end && v >= 0 && v <= 255) return (int)v;
     }
     return host_level();
 #else
@@ -156,7 +156,6 @@ std::string exe_name(const std::string& name) {
 
 __int128 mtime_ns(const fs::path& p) {
 #ifdef _WIN32
-    // FILETIME (100 ns since 1601), as Rust's SystemTime reads it: the C++ library's own clock has whole seconds here
     WIN32_FILE_ATTRIBUTE_DATA d;
     if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d)) return 0;
     unsigned long long t = ((unsigned long long)d.ftLastWriteTime.dwHighDateTime << 32) | d.ftLastWriteTime.dwLowDateTime;
@@ -192,4 +191,4 @@ void remove_dir_link(const fs::path& link) {
     if (ec) throw Error(link.string() + ": " + ec.message());
 }
 
-} // namespace hl
+}

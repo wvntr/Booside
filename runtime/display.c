@@ -128,14 +128,14 @@ static void pcore_init(void) {
      * Prologue's lobby at 4K on an RTX 5070 Ti, 2026-12-05: 31 fps against 36; the render thread alone takes 24 ms). With
      * fewer than 4 performance processors the set also takes the efficiency cores on the same last-level cache; the
      * low-power island (another cache) stays out. */
-    int ncpu = 0, nslow = 0, nwide = 0;
+    int nslow = 0, nwide = 0;
     uint8_t llc[256] = {0};                        /* last-level caches the performance class sits on */
     for (int pass = 0; pass < 3; pass++)
         for (ULONG at = 0; at + sizeof(SYSTEM_CPU_SET_INFORMATION) <= len; ) {
             PSYSTEM_CPU_SET_INFORMATION s = (PSYSTEM_CPU_SET_INFORMATION)(buf + at);
             if (!s->Size) break;
             if (s->Type == CpuSetInformation) {
-                if (pass == 0) { if (s->CpuSet.EfficiencyClass > g_class_max) g_class_max = s->CpuSet.EfficiencyClass; g_cpu_class[s->CpuSet.LogicalProcessorIndex] = s->CpuSet.EfficiencyClass; ncpu++; }
+                if (pass == 0) { if (s->CpuSet.EfficiencyClass > g_class_max) g_class_max = s->CpuSet.EfficiencyClass; g_cpu_class[s->CpuSet.LogicalProcessorIndex] = s->CpuSet.EfficiencyClass; }
                 else if (pass == 1) {
                     if (s->CpuSet.EfficiencyClass == g_class_max) { if (g_pc_n < 128) g_pc_ids[g_pc_n++] = s->CpuSet.Id; llc[s->CpuSet.LastLevelCacheIndex] = 1; }
                     else nslow++;
@@ -144,11 +144,7 @@ static void pcore_init(void) {
             at += s->Size;
         }
     free(buf);
-    if (!nslow) { g_pc_n = 0; printf("display: CPU: %d logical processors of one class: nothing to choose%c", ncpu, 10); return; }
-    printf("display: CPU: %d logical processors, %d of the performance class, %d of an efficiency class: %s%s%c", ncpu, g_pc_n - nwide, nslow,
-           g_pc_on ? "the game's main thread, the render thread and the refresh clock run on the performance class only; the process asks not to be throttled (HL_PCORES=0: left to the system)" : "left to the system (HL_PCORES=0)",
-           g_pc_on && nwide ? "; too few performance processors: also the efficiency cores on their cache" : "", 10);
-    if (nwide) printf("display: CPU: the frame's threads may run on %d processors (%d of them efficiency cores on the performance cores' cache)%c", g_pc_n, nwide, 10);
+    if (!nslow) { g_pc_n = 0; return; }
     if (g_pc_on) {
         PROCESS_POWER_THROTTLING_STATE st;
         memset(&st, 0, sizeof st);
@@ -192,7 +188,7 @@ static DWORD WINAPI vblank_thread(LPVOID arg) {
     memset(&oa, 0, sizeof oa);
     if (open_adapter && wait_vblank && GetMonitorInfoA(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY), (MONITORINFO *)&mi)) dc = CreateDCA(NULL, mi.szDevice, NULL, NULL);
     oa.hDc = dc;
-    if (!dc || open_adapter(&oa) != 0) { printf("display: no vblank source (D3DKMT): the refresh clock stays our own 60 Hz clock, on-screen times are not measured%c", 10); InterlockedExchange(&g_vb_state, -1); return 0; }
+    if (!dc || open_adapter(&oa) != 0) { InterlockedExchange(&g_vb_state, -1); return 0; }
     wv.hAdapter = oa.hAdapter; wv.hDevice = 0; wv.VidPnSourceId = oa.VidPnSourceId;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     InterlockedExchange(&g_vb_state, 1);
@@ -209,14 +205,14 @@ static DWORD WINAPI vblank_thread(LPVOID arg) {
     for (;;) {
         LONG st = wait_vblank(&wv);
         QueryPerformanceCounter(&now);
-        if (gap_at && now.QuadPart >= gap_at) { gap_at = 0; printf("display: HL_VBLANK_GAP: the vblank thread stops for %d ms (a test)%c", gap_ms, 10); Sleep((DWORD)gap_ms); QueryPerformanceCounter(&now); }
-        if (st != 0) { if (++fails == 20) { printf("display: the vblank wait fails (status 0x%lx): display lock off%c", (unsigned long)st, 10); InterlockedExchange(&g_vb_state, -1); return 0; } Sleep(50); prev = 0; continue; }
+        if (gap_at && now.QuadPart >= gap_at) { gap_at = 0; Sleep((DWORD)gap_ms); QueryPerformanceCounter(&now); }
+        if (st != 0) { if (++fails == 20) { InterlockedExchange(&g_vb_state, -1); return 0; } Sleep(50); prev = 0; continue; }
         fails = 0;
         LONGLONG dt = prev ? now.QuadPart - prev : 0;
         prev = now.QuadPart;
         if (drift_every && g_vb_state == 2 && now.QuadPart >= drift_at) {
-            if (drift_end && now.QuadPart >= drift_end) { drift_every = 0; printf("display: HL_VBLANK_DRIFT: every vblank counted again (a test)%c", 10); }
-            else { if (!drift_i) printf("display: HL_VBLANK_DRIFT: one vblank in %lld is not counted from now (a test)%c", (long long)drift_every, 10); if (++drift_i % drift_every == 0) continue; }
+            if (drift_end && now.QuadPart >= drift_end) { drift_every = 0; }
+            else { if (++drift_i % drift_every == 0) continue; }
         }
         LONG64 steps = 1;
         if (g_vb_state == 1) {                                         /* the first 24 intervals: their median is the refresh period */
@@ -226,8 +222,6 @@ static DWORD WINAPI vblank_thread(LPVOID arg) {
                 AcquireSRWLockExclusive(&g_vb_lock);
                 g_vb_period = (double)(first[11] + first[12]) / 2.0;
                 ReleaseSRWLockExclusive(&g_vb_lock);
-                printf("display: monitor %s: refresh measured %.3f Hz (median of 24 vblank intervals: %.3f ms, shortest %.3f, longest %.3f)%c", mi.szDevice, (double)g_freq.QuadPart / g_vb_period,
-                       g_vb_period * 1000.0 / (double)g_freq.QuadPart, (double)first[0] * 1000.0 / (double)g_freq.QuadPart, (double)first[23] * 1000.0 / (double)g_freq.QuadPart, 10);
                 InterlockedExchange(&g_vb_state, 2);
             }
         } else if (dt > 0) {
@@ -254,25 +248,19 @@ static void pace_options(void) {
     if (p && atof(p) > 0.02 && atof(p) < 0.98) g_lock_phase = atof(p);
     g_pace_base = gfx_pace_rate();
     { LONG cap = g_pace_cap; g_pace_hz = cap > 0 && cap < g_pace_base ? (int)cap : g_pace_base; }
-    printf("display: pacing: %s %d Hz%s; a finished frame is presented %s%s%c", g_pace_want ? "locked to the display when its refresh rate is k x" : "our own clock at",
-           g_pace_hz, g_pace_want ? " within 1.1 % (vsync = display / auto), else our own clock" : " (vsync = clock)", g_hold_on ? "at the next tick (steady cadence)" : "as soon as it is ready",
-           g_pace_hz > 60 ? "; frame_rate above 60: the game is released on these ticks and its interval 0 is one tick, the guest's vsync event stays at 60 Hz"
-           : g_pace_hz < 60 ? "; frame_rate below 60: the game is released on these ticks, the guest's vsync event stays at 60 Hz" : "", 10);
 }
 /* [witchtime] vsync changed in the PC menu (pcmenu.c): the pacing is chosen again (nvn_vk makes the swapchain again for the present
  * mode). A display lock is let go when it is no longer wanted; one is taken while the game runs only if none was tried yet. */
-void display_vsync_apply(void) { g_pace_want = -1; pace_options(); if (!g_pace_want) InterlockedExchange(&g_lock_k, 0); }
+static volatile LONG g_pace_again;
+void display_vsync_apply(void) { g_pace_want = -1; pace_options(); InterlockedExchange(&g_lock_k, 0); InterlockedExchange(&g_pace_again, 1); }
 /* vsync thread, once the refresh is measured: lock or not */
 static int pace_try_lock(void) {
     double hz = (double)g_freq.QuadPart / g_vb_period, r = (double)g_pace_base;    /* [Recomps#1] r: 60, or frame_rate above 60 (not frame generation's cap: the lock outlives it, which only raises k, see the vsync thread) */
     int k = (int)(hz / r + 0.5);
     double per = k ? hz / k : 0, off = k ? (per - r) / r : 1;
     if (k >= 1 && k <= 8 && off > -0.011 && off < 0.011) {
-        printf("display: DISPLAY LOCK: %.3f Hz = %d refresh%s per game frame: the game runs at %.3f frames per second (%+.2f %% against %d), tick %.0f %% of a refresh after every %s vblank%c", hz, k, k > 1 ? "es" : "", per, off * 100.0,
-               g_pace_base, g_lock_phase * 100.0, k == 1 ? "" : k == 2 ? "second" : "k-th", 10);
         return k;
     }
-    printf("display: %.3f Hz is not k x %d Hz within 1.1 %%: our own %d.000 Hz clock paces the game (a frame is on screen %.2f refreshes on average: they cannot all be equal)%c", hz, g_pace_base, g_pace_hz, hz / r, 10);
     return 0;
 }
 
@@ -290,7 +278,6 @@ static void speed_init(void) {
     g_speed = atof(e);
     if (g_speed < 0) g_speed = 0;
     g_lockstep = g_speed != 1.0;
-    if (g_lockstep) printf("display: HL_SPEED=%s: %s, one refresh per presented frame\n", e, g_speed > 0 ? "paced at n x 60 Hz" : "uncapped");
 }
 
 int oe_exit_request(void);                            /* nnmisc.c */
@@ -300,13 +287,12 @@ int oe_exit_request(void);                            /* nnmisc.c */
  * it is in front; a smaller window only after a click into the picture, so the title bar stays reachable for moving the
  * window (the user could not drag it: the clip pulled the cursor back). Esc (pause), losing the foreground (Alt+Tab, a click
  * elsewhere) and the end of the game let it go. The click that captures is not passed to the game (display_mouse_hold). */
-static volatile LONG g_mdx, g_mdy, g_mwheel, g_mouse_want, g_mouse_hold;
+static volatile LONG g_mwheel, g_mouse_want, g_mouse_hold;
 static int g_mouse_clipped, g_mouse_grab;
 void display_mouse_want(int on) {
     InterlockedExchange(&g_mouse_want, on);
     if (g_hwnd) PostMessageA(g_hwnd, WM_APP + 7, 0, 0);       /* the window thread applies it */
 }
-void display_mouse_take(int *dx, int *dy) { *dx = InterlockedExchange(&g_mdx, 0); *dy = InterlockedExchange(&g_mdy, 0); }
 int display_mouse_wheel_take(void) {                        /* the wheel's notches since the last call (up > 0), for the F1 panel's rows */
     LONG v = InterlockedExchange(&g_mwheel, 0);
     if (!v) return 0;
@@ -320,8 +306,7 @@ int display_mouse_hold(void) {                              /* 1 while the butto
     InterlockedExchange(&g_mouse_hold, 0);
     return 0;
 }
-/* 1 while mouse button vk is down by a press inside the picture: one on the title bar, the frame or another window is not the game's */
-static volatile LONG g_click;                                /* bit vk: pressed in the client area (wndproc) */
+static volatile LONG g_click;                                /* one bit per button */
 int display_mouse_down(int vk) {
     if (!(GetAsyncKeyState(vk) & 0x8000)) { InterlockedAnd(&g_click, ~(1l << vk)); return 0; }
 #ifdef _WIN32
@@ -331,15 +316,14 @@ int display_mouse_down(int vk) {
 #endif
 }
 static void mouse_clip(HWND h, int on) {
-    (void)h;                                                 /* the cursor stays free: it can leave the window */
+    (void)h;
     g_mouse_clipped = on;
 }
 static void mouse_release(void) { if (g_mouse_clipped) ClipCursor(NULL); }
 static void mouse_update(HWND h) {
     int front = g_mouse_want && GetForegroundWindow() == h && !IsIconic(h);
     if (!front) g_mouse_grab = 0;
-    else g_mouse_grab = 1;                                  /* the cursor is not held: nothing to give back by a click */
-    if (!g_mouse_grab) { InterlockedExchange(&g_mdx, 0); InterlockedExchange(&g_mdy, 0); }
+    else g_mouse_grab = 1;
     mouse_clip(h, front && g_mouse_grab);
 }
 /* [Recomps#1] finding 131: DPI awareness. Without it Windows gives a program on a scaled screen (125 %, 150 %, 300 % ...)
@@ -351,16 +335,15 @@ static void mouse_update(HWND h) {
  * TEST: HL_DPI=<dpi> sizes the window as on a monitor of that DPI (96 = 100 %). */
 static int g_dpi_aware;
 static void dpi_aware_init(void) {
-    const char *e = getenv("HL_DPI_AWARE"), *how = "no";
-    if (e && !atoi(e)) { printf("display: DPI awareness off (HL_DPI_AWARE=0): on a scaled screen Windows enlarges the picture\n"); return; }
+    const char *e = getenv("HL_DPI_AWARE");
+    if (e && !atoi(e)) { return; }
     HMODULE u = GetModuleHandleA("user32.dll"), s;
     BOOL (WINAPI *ctx)(HANDLE) = u ? (BOOL (WINAPI *)(HANDLE))(void *)GetProcAddress(u, "SetProcessDpiAwarenessContext") : NULL;
     HRESULT (WINAPI *pa)(int) = NULL;
-    if (ctx && ctx((HANDLE)(LONG_PTR)-4)) how = "per monitor (v2)";      /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 */
-    else if ((s = LoadLibraryA("shcore.dll")) != NULL && (pa = (HRESULT (WINAPI *)(int))(void *)GetProcAddress(s, "SetProcessDpiAwareness")) != NULL && pa(2) == S_OK) how = "per monitor";
-    else if (SetProcessDPIAware()) how = "system";
+    if (ctx && ctx((HANDLE)(LONG_PTR)-4)) {}      /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 */
+    else if ((s = LoadLibraryA("shcore.dll")) != NULL && (pa = (HRESULT (WINAPI *)(int))(void *)GetProcAddress(s, "SetProcessDpiAwareness")) != NULL && pa(2) == S_OK) {}
+    else if (SetProcessDPIAware()) {}
     g_dpi_aware = IsProcessDPIAware();               /* also when compatibility settings or a manifest had set it already */
-    printf("display: DPI aware: %s%s\n", g_dpi_aware ? how : "no", g_dpi_aware && !strcmp(how, "no") ? " (set before us: compatibility settings)" : "");
 }
 static UINT dpi_of(HMONITOR m, int test) {           /* the monitor's scaling as a DPI (96 = 100 %); test: HL_DPI wins */
     const char *t = test ? getenv("HL_DPI") : NULL;
@@ -380,22 +363,11 @@ static void adjust_rect(RECT *r, DWORD style, UINT dpi) {   /* the frame around 
     BOOL (WINAPI *af)(RECT *, DWORD, BOOL, DWORD, UINT) = u && g_dpi_aware ? (BOOL (WINAPI *)(RECT *, DWORD, BOOL, DWORD, UINT))(void *)GetProcAddress(u, "AdjustWindowRectExForDpi") : NULL;
     if (!af || !af(r, style, FALSE, 0, dpi)) AdjustWindowRect(r, style, FALSE);
 }
+static int show_crosshair(void);
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == 0x02E0) {                               /* WM_DPICHANGED (finding 131): a window moved to a monitor of another scaling */
         if (!gfx_options()->window_mode) { const RECT *s = (const RECT *)l; SetWindowPos(h, NULL, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE); }
         return 0;                                    /* borderless / fullscreen: the monitor's pixels did not change */
-    }
-    if (m == WM_INPUT) {
-        if (g_mouse_want && g_mouse_grab) {
-            RAWINPUT ri;
-            UINT n = sizeof ri;
-            if (GetRawInputData((HRAWINPUT)l, RID_INPUT, &ri, &n, sizeof(RAWINPUTHEADER)) != (UINT)-1 && ri.header.dwType == RIM_TYPEMOUSE
-                && !(ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
-                InterlockedAdd(&g_mdx, ri.data.mouse.lLastX); InterlockedAdd(&g_mdy, ri.data.mouse.lLastY);
-                if (!g_mouse_clipped) mouse_update(h);
-            }
-        }
-        return DefWindowProcA(h, m, w, l);
     }
     if (m == WM_MOUSEWHEEL) { InterlockedAdd(&g_mwheel, (LONG)(short)HIWORD(w)); return 0; }
     {
@@ -403,12 +375,17 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                : m == WM_MBUTTONDOWN || m == WM_MBUTTONDBLCLK ? VK_MBUTTON : m == WM_XBUTTONDOWN || m == WM_XBUTTONDBLCLK ? (HIWORD(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2) : 0;
         if (vk) InterlockedOr(&g_click, 1l << vk);
     }
-    if (m == WM_MOUSEACTIVATE && LOWORD(l) == HTCLIENT) return MA_ACTIVATEANDEAT;      /* the click that comes back to the window only does that */
-    if (m == WM_SYSCOMMAND && (w & 0xfff0) == SC_KEYMENU) return 0;                    /* Alt, Alt+Space and F10: no system menu over the game */
+    if (m == WM_SETCURSOR && LOWORD(l) == HTCLIENT && show_crosshair()) return TRUE;
+    if (m == WM_APP + 8) {
+        POINT p;
+        if (GetCursorPos(&p) && WindowFromPoint(p) == h && SendMessageA(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) == HTCLIENT && !show_crosshair()) SetCursor(LoadCursor(NULL, IDC_ARROW));
+        return 0;
+    }
+    if (m == WM_MOUSEACTIVATE && LOWORD(l) == HTCLIENT) return MA_ACTIVATEANDEAT;
+    if (m == WM_SYSCOMMAND && (w & 0xfff0) == SC_KEYMENU) return 0;
     if (m == WM_APP + 7 || m == WM_ACTIVATE || m == WM_SIZE || m == WM_MOVE) { mouse_update(h); if (m == WM_APP + 7) return 0; }
     if (m == WM_CLOSE) {                             /* the exit request: nn::oe decides (nnmisc.c oe_exit_request) whether the game ends now or after its exit-request handling section */
         mouse_release();
-        printf("\nwindow closed by the user after %lld frames\n", (long long)g_frames);
         { extern volatile LONG g_display_close; InterlockedExchange(&g_display_close, 1); }      /* session 14: a hold of ours (the first-run shader preparation) ends at once */
         if (!oe_exit_request()) report_and_exit(0);
         return 0;
@@ -422,9 +399,8 @@ const char *display_title_note = "";               /* [hotelluigi] shown at the 
 #ifndef HL_VERSION
 #define HL_VERSION "dev"
 #endif
-/* "Booside 259 | Vulkan | GPU", once the GPU is known */
 static void title_show(void) {
-    const char *nvn_vk_gpu_name(void);                /* nvn_vk.c: "" until the device is made (and with the OpenGL renderer) */
+    const char *nvn_vk_gpu_name(void);
     static char shown[256];
     char t[256];
     const char *gpu = nvn_vk_gpu_name();
@@ -433,8 +409,6 @@ static void title_show(void) {
 }
 
 #ifdef _WIN32
-/* the cursor over the held picture in clip coordinates (-1..1, y up), for the cursor aim; 0 = not held. A window of another
- * shape than the picture has black bars beside it */
 void nvn_vk_picture(float r[4]);                /* nvn_vk_draw.c */
 int display_cursor_ndc(float *x, float *y) {
     float pic[4];
@@ -445,6 +419,63 @@ int display_cursor_ndc(float *x, float *y) {
     nvn_vk_picture(pic);
     *x = 2.0f * ((float)p.x / r.right - pic[0]) / pic[2] - 1.0f;
     *y = 1.0f - 2.0f * ((float)p.y / r.bottom - pic[1]) / pic[3];
+    return 1;
+}
+#define RAINBOW_MS 4000
+static volatile LONG g_crosshair;
+void display_crosshair(float size, int on_item, float open, float fill, float flash, float rainbow) {
+    float pic[4];
+    RECT r;
+    LONG key = size < 0 ? -1 : 0;
+    if (size > 0 && g_hwnd && GetClientRect(g_hwnd, &r)) {
+        nvn_vk_picture(pic);
+        LONG px = (LONG)(size * pic[3] * (float)r.bottom / 8.0f) * 4;
+        px = px < 16 ? 16 : px > 56 ? 56 : px;
+        key = (on_item & 1) | (on_item & 2) << 28 | px << 1 | lroundf(open * 15) << 7 | lroundf(fill * 15) << 11 | lroundf(flash * 15) << 15 | lroundf(rainbow * 15) << 19;
+        if (key >> 19 & 15) key |= (LONG)(GetTickCount64() % RAINBOW_MS * 64 / RAINBOW_MS) << 23;
+    }
+    if (InterlockedExchange(&g_crosshair, key) != key && g_hwnd) PostMessageA(g_hwnd, WM_APP + 8, 0, 0);
+}
+static float ring_alpha(float d, float radius, float thick) { return fmaxf(0, fminf(1, thick / 2 + 0.5f - fabsf(d - radius))); }
+static HCURSOR draw_crosshair(LONG key) {
+    enum { N = 128 };
+    static uint32_t px[N * N];
+    static uint8_t mask[N * N / 8];
+    const float open = (key >> 7 & 15) / 15.0f, fill = (key >> 11 & 15) / 15.0f, flash = (key >> 15 & 15) / 15.0f;
+    const float rainbow = (key >> 19 & 15) / 15.0f, turn = (key >> 23 & 63) / 64.0f;
+    const float paint[3] = {key & 1 ? 1 : key >> 29 & 1 ? 0.45f : 1, key & 1 ? 0.81f : 1, key & 1 ? 0.25f : key >> 29 & 1 ? 0.6f : 1};
+    const float radius = (key >> 1 & 63) / 2.0f * (1 + 0.5f * open), thick = 2 + radius / 12;
+    const float wave = fminf(radius * (2 - flash), N / 2 - 4);
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+        float d = hypotf((float)(x - N / 2), (float)(y - N / 2));
+        float light = ring_alpha(d, radius, thick);
+        if (fill > 0) light = fmaxf(light, 0.75f * fmaxf(0, fminf(1, radius * fill + 0.5f - d)));
+        if (flash > 0) light = fmaxf(light, flash * fmaxf(ring_alpha(d, wave, thick), d < radius ? flash : 0));
+        float dark = 0.6f * ring_alpha(d, radius, thick + 3), a = light + dark * (1 - light);
+        uint32_t out = (uint32_t)(255 * a) << 24;
+        float around = rainbow > 0 ? atan2f((float)(y - N / 2), (float)(x - N / 2)) + turn * 6.2831853f : 0;
+        for (int i = 0; i < 3 && a > 0; i++) {
+            float hue = 0.7f + 0.3f * cosf(around - i * 2.0943951f);
+            out |= (uint32_t)(255 * light / a * (paint[i] + (hue - paint[i]) * rainbow)) << (16 - 8 * i);
+        }
+        px[y * N + x] = out;
+    }
+    ICONINFO ii = {FALSE, N / 2, N / 2, CreateBitmap(N, N, 1, 1, mask), CreateBitmap(N, N, 1, 32, px)};
+    HCURSOR c = (HCURSOR)CreateIconIndirect(&ii);
+    DeleteObject(ii.hbmMask); DeleteObject(ii.hbmColor);
+    return c;
+}
+static int show_crosshair(void) {       /* window thread */
+    static LONG drawn;
+    static HCURSOR now;
+    LONG key = g_crosshair;
+    if (!key || !g_mouse_grab) return 0;
+    if (key < 0) { SetCursor(NULL); return 1; }
+    HCURSOR old = NULL, made = key != drawn ? draw_crosshair(key) : NULL;
+    if (made) { old = now; now = made; drawn = key; }
+    if (!now) return 0;
+    SetCursor(now);
+    if (old) DestroyCursor(old);
     return 1;
 }
 static DWORD WINAPI window_thread(LPVOID arg) {
@@ -478,9 +509,7 @@ static DWORD WINAPI window_thread(LPVOID arg) {
     }
     RECT r = {0, 0, cw, ch};
     adjust_rect(&r, style, dpi_of(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), 0));      /* the frame at the monitor's real scaling */
-    printf("display: window %s, client %dx%d (graphics.ini; the screen's scaling %u %%%s)\n", go->window_mode == 2 ? "fullscreen (borderless, topmost)" : go->window_mode ? "borderless" : "windowed", cw, ch,
-           dpi * 100 / 96, go->window_mode ? ": the monitor's real pixels" : dpi != 96 ? ": graphics.ini's size scaled by it" : "");
-    /* Only the copy a person plays (booside-runtime.exe, or HL_SHOW=1) gets a window on screen;
+    /* Only the copy a person plays (booside-runtime.exe, or HL_SHOW=1) gets a window on screen,
      * test copies started under any other name keep theirs off-screen and out of the taskbar, so automated
      * runs do not cover the desktop. HL_TITLE names the window. */
     char exe[MAX_PATH] = "";
@@ -499,8 +528,6 @@ static DWORD WINAPI window_thread(LPVOID arg) {
     if (wc.hIcon) SendMessageA(g_hwnd, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageA(wc.hInstance, MAKEINTRESOURCEA(1), IMAGE_ICON,   /* [Recomps#1] title bar size */
                                                                                 GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
     if (visible) {                                   /* [Recomps#1] raw mouse movement for the mouse camera (WM_INPUT, foreground only) */
-        RAWINPUTDEVICE rid = {1, 2, 0, g_hwnd};       /* generic desktop, mouse */
-        RegisterRawInputDevices(&rid, 1, sizeof rid);
         { HMODULE imm = LoadLibraryA("imm32.dll"); void *(WINAPI *iac)(HWND, void *) = imm ? (void *(WINAPI *)(HWND, void *))(void *)GetProcAddress(imm, "ImmAssociateContext") : NULL; if (iac) iac(g_hwnd, NULL); }      /* disable IME on the gameplay window so East Asian IMEs do not intercept Shift/keys or steal focus */
         atexit(mouse_release);
     }
@@ -604,11 +631,9 @@ static void sdl_mouse_update(SDL_Window *w) {
     int front = g_mouse_want && has_focus(w) && !(f & SDL_WINDOW_MINIMIZED);
     if (!front) g_mouse_grab = 0;
     else if (f & SDL_WINDOW_FULLSCREEN) g_mouse_grab = 1;
-    if (!g_mouse_grab) { InterlockedExchange(&g_mdx, 0); InterlockedExchange(&g_mdy, 0); }
     if (g_mouse_clipped != g_mouse_grab) {
         if (!(f & SDL_WINDOW_HIDDEN)) SDL_SetWindowRelativeMouseMode(w, g_mouse_grab != 0);     /* a hidden test window has no pointer to take */
         g_mouse_clipped = g_mouse_grab;
-        printf("display: mouse %s%c", g_mouse_grab ? "captured for the camera" : "released", 10);
     }
 }
 /* Test aid (Linux): HL_KBM_SCRIPT="<second>[+<duration>]:<input> ..." pushes synthetic SDL events into the window's queue,
@@ -645,15 +670,14 @@ static DWORD WINAPI kbm_script_thread(LPVOID arg) {
         s += used;
         double at = 0, len = 0.15;
         char what[16] = "";
-        if (sscanf(tok, "%lf+%lf:%15s", &at, &len, what) < 3 && (len = 0.15, sscanf(tok, "%lf:%15s", &at, what) < 2)) { printf("kbm script: bad step %s%c", tok, 10); continue; }
+        if (sscanf(tok, "%lf+%lf:%15s", &at, &len, what) < 3 && (len = 0.15, sscanf(tok, "%lf:%15s", &at, what) < 2)) { continue; }
         memset(&st[n], 0, sizeof st[n]);
         st[n].at = at; st[n].len = len; snprintf(st[n].name, sizeof st[n].name, "%s", what);
         if ((what[0] == 'P' || what[0] == 'p') && sscanf(what + 1, "%d,%d", &st[n].dx, &st[n].dy) == 2) st[n].point = 1;
         else if ((what[0] == 'M' || what[0] == 'm') && sscanf(what + 1, "%d,%d", &st[n].dx, &st[n].dy) == 2) { if (!st[n].dx && !st[n].dy) continue; }
-        else if (!(st[n].vk = nnpad_key_vk(what)) || (st[n].vk > 6 && vk_scancode(st[n].vk) == SDL_SCANCODE_UNKNOWN)) { printf("kbm script: unknown input %s%c", what, 10); continue; }
+        else if (!(st[n].vk = nnpad_key_vk(what)) || (st[n].vk > 6 && vk_scancode(st[n].vk) == SDL_SCANCODE_UNKNOWN)) { continue; }
         n++;
     }
-    printf("kbm script: %d steps%c", n, 10);
     ULONGLONG t0 = GetTickCount64();
     for (int left = n; left; ) {
         double t = (double)(GetTickCount64() - t0) / 1000.0;
@@ -661,12 +685,11 @@ static DWORD WINAPI kbm_script_thread(LPVOID arg) {
         for (int i = 0; i < n; i++) {
             if (st[i].state == 2) continue;
             left++;
-            if (!st[i].state && t >= st[i].at) { st[i].state = 1; printf("kbm script: t=%.2f s %s%c", t, st[i].name, 10); if (st[i].vk) kbm_push(st[i].vk, 1, 0, 0); }
+            if (!st[i].state && t >= st[i].at) { st[i].state = 1; if (st[i].vk) kbm_push(st[i].vk, 1, 0, 0); }
             if (st[i].state == 1 && st[i].point) { kbm_point(st[i].dx, st[i].dy); st[i].state = 2; continue; }
             if (st[i].state == 1 && !st[i].vk) kbm_push(0, 0, st[i].dx, st[i].dy);
             if (st[i].state == 1 && t >= st[i].at + st[i].len) { st[i].state = 2; if (st[i].vk) kbm_push(st[i].vk, 0, 0, 0); }
         }
-        fflush(stdout);
         Sleep(10);
     }
     return 0;
@@ -708,7 +731,6 @@ static void window_apply(SDL_Window *w) {
     SDL_SyncWindow(w);                                   /* (waits for the compositor, at most about a second) */
     SDL_GetWindowSizeInPixels(w, &pw, &ph);
     client_size_update(w);
-    printf("display: window %s, client %dx%d pixels now%c", go->window_mode ? "desktop fullscreen" : "windowed", pw, ph, 10);
 }
 #ifdef __APPLE__
 /* [witchtime] macOS: App Nap. A program whose window is hidden or covered and that plays no sound gets its timers held
@@ -754,25 +776,14 @@ static SDL_Window *window_open(void) {
     int visible = show ? atoi(show) != 0 : 1;
     snprintf(g_title, sizeof g_title, "%s", getenv("HL_TITLE") ? getenv("HL_TITLE") : "Booside");
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (go->window_mode ? SDL_WINDOW_FULLSCREEN : 0) | (visible ? 0 : SDL_WINDOW_HIDDEN);
-    /* [witchtime] started by the Hotel Luigi launcher (launcher/, through libhotelluigi.so): the game takes over the launcher's
-     * window, so building and playing happen in one window. The launcher has let go of it (no renderer of its own left). */
-    SDL_Window *w = (SDL_Window *)SDL_GetPointerProperty(SDL_GetGlobalProperties(), "hotelluigi.window", NULL);
-    if (w) {
-        SDL_SetWindowTitle(w, g_title);
-        window_apply(w);
-        if (visible) SDL_ShowWindow(w);
-    } else {
-        int cw, ch;
-        window_size(SDL_GetPrimaryDisplay(), &cw, &ch);
-        w = SDL_CreateWindow(g_title, cw, ch, flags);
-        if (w && visible && go->window_mode) SDL_SyncWindow(w);      /* Wayland: wait for the compositor's fullscreen configure before the swapchain is made */
-    }
+    int cw, ch;
+    window_size(SDL_GetPrimaryDisplay(), &cw, &ch);
+    SDL_Window *w = SDL_CreateWindow(g_title, cw, ch, flags);
+    if (w && visible && go->window_mode) SDL_SyncWindow(w);      /* Wayland: wait for the compositor's fullscreen configure before the swapchain is made */
     if (!w) { printf("display: the window cannot be made: %s%c", SDL_GetError(), 10); fflush(stdout); ExitProcess(5); }
     int pw = 0, ph = 0;
     SDL_GetWindowSizeInPixels(w, &pw, &ph);
     client_size_update(w);
-    printf("display: window %s, client %dx%d pixels (SDL %s video%s)%c", go->window_mode ? "desktop fullscreen" : "windowed", pw, ph,
-           SDL_GetCurrentVideoDriver(), visible ? "" : ", hidden (HL_SHOW=0)", 10);
     g_hwnd = (HWND)w;
     InterlockedExchange(&g_ready, 1);
     { const char *ks = getenv("HL_KBM_SCRIPT"); if (ks && ks[0]) { g_kbm_test = 1; CreateThread(NULL, 0, kbm_script_thread, (LPVOID)ks, 0, NULL); } }
@@ -793,7 +804,6 @@ static void window_event(SDL_Window *w, const SDL_Event *ev) {
             fx += e.motion.xrel; fy += e.motion.yrel;         /* whole pixels to the camera, the rest kept */
             int dx = (int)fx, dy = (int)fy;
             fx -= (float)dx; fy -= (float)dy;
-            InterlockedAdd(&g_mdx, dx); InterlockedAdd(&g_mdy, dy);
         }
         if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && g_mouse_want && !g_mouse_grab && has_focus(w)) {
             g_mouse_grab = 1;                        /* the capturing click is not the game's (display_mouse_hold) */
@@ -811,7 +821,6 @@ static void window_event(SDL_Window *w, const SDL_Event *ev) {
             client_size_update(w);                   /* GetClientRect's cache: the swapchain follows (nvn_vk_draw.c, swapchain_resized) */
         if (g_apply_ev && e.type == g_apply_ev) { window_apply(w); return; }
         if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {   /* as WM_CLOSE: nn::oe decides */
-            printf("\nwindow closed by the user after %lld frames\n", (long long)g_frames);
             { extern volatile LONG g_display_close; InterlockedExchange(&g_display_close, 1); }
             if (!oe_exit_request()) report_and_exit(0);
         }
@@ -876,16 +885,14 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
         LARGE_INTEGER dr_t = {0}, dr_vt = {0};
         double lock_hz = 0;
         LONG drift_k = 0;                                                      /* the lock drift took away, to be taken again */
-        int drift_said = 0;
         pace_options();
         display_perf_thread();
         for (;;) {
+            if (InterlockedExchange(&g_pace_again, 0)) { lock_tried = 0; relock_k = drift_k = 0; dr_t.QuadPart = t0.QuadPart = 0; }
             {   /* frame generation's cap (display_fg_cap) came or went: the clock goes on from now at the new rate */
                 LONG cap = g_pace_cap;
                 int want = cap > 0 && cap < g_pace_base ? (int)cap : g_pace_base;
                 if (want != g_pace_hz) {
-                    printf("display: frame generation: the game is released %d times a second (frame_rate %d)%s%c", want, g_pace_base,
-                           want < g_pace_base ? ": two presents a game frame through a present mode that waits for the display, which shows at most twice this" : ": the cap is off", 10);
                     g_pace_hz = want; t0.QuadPart = 0;
                 }
             }
@@ -894,7 +901,7 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
                 int k = pace_try_lock();
                 if (k) { vb_last = g_vb_count; lock_hz = (double)g_freq.QuadPart / g_vb_period; InterlockedExchange(&g_lock_k, k); }
             }
-            if (g_pace_want && !lock_tried && g_vb_state == -1) { lock_tried = 1; printf("display: no vblank source: our own %d Hz clock%c", g_pace_hz, 10); }
+            if (g_pace_want && !lock_tried && g_vb_state == -1) { lock_tried = 1; }
             if (g_lock_k) {
                 LONG64 k0 = g_lock_k, k = k0, vb_target, vc, vq;      /* k0: the lock's own (against frame_rate), k: with frame generation's cap */
                 if (g_pace_hz < g_pace_base && g_vb_period > 0) {      /* frame generation's cap: as many refreshes a game frame as the cap allows */
@@ -917,7 +924,7 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
                     relock_k = (LONG)k0; relock_vb = vc; relock_t = now;
                     dr_t.QuadPart = 0;                                             /* finding 125: a new 5 s window once locked again */
                     if (InterlockedIncrement64(&g_lock_drops) <= 20)
-                        printf("display: no vblank for 100 ms: display lock off, our own %d Hz clock goes on until the vblanks are regular again%c", g_pace_hz, 10);
+                        {}
                     continue;
                 }
                 LONG64 extra = (vc - vb_target) / k;                               /* whole game frames this thread slept through */
@@ -932,17 +939,11 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
                     double fps = (double)(n - dr_n) * (double)g_freq.QuadPart / (double)(now.QuadPart - dr_t.QuadPart), off = fps / (double)g_pace_hz - 1.0;
                     dr_t = now; dr_n = n;
                     int out = off < -0.011 || off > 0.011;
-                    if (out && !g_pace_auto) {
-                        if (!drift_said) printf("display: vsync = display: the game ran at %.3f frames per second under the display lock over the last 5 s (%+.2f %% against %d; refresh %.3f Hz at the lock, %.3f now): the lock stays; vsync = auto would change to our own %d.000 Hz clock%c",
-                                                fps, off * 100.0, g_pace_hz, lock_hz, (double)g_freq.QuadPart / g_vb_period, g_pace_hz, 10);
-                        drift_said = 1;
-                    } else if (out) {
+                    if (!(out && !g_pace_auto)) if (out) {
                         LONG64 d = InterlockedIncrement64(&g_drift_drops);
                         InterlockedExchange(&g_lock_k, 0);
                         drift_k = d < 3 ? (LONG)k0 : 0;
                         dr_vb = g_vb_count; dr_vt = now; dr_t.QuadPart = 0;
-                        printf("display: the game ran at %.3f frames per second under the display lock over the last 5 s (%+.2f %% against %d; refresh %.3f Hz at the lock, %.3f now): not within 1.1 %% (a variable refresh rate?): our own %d.000 Hz clock paces the game %s%c",
-                               fps, off * 100.0, g_pace_hz, lock_hz, (double)g_freq.QuadPart / g_vb_period, g_pace_hz, drift_k ? "until the vblanks come at the lock's rate again" : "for the rest of the run (3 drops)", 10);
                     }
                 }
             } else {
@@ -965,7 +966,7 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
                     vb_last = vcount;
                     InterlockedExchange(&g_lock_k, relock_k);
                     if (InterlockedIncrement64(&g_lock_relocks) <= 20)
-                        printf("display: the vblanks are regular again: display lock on (%ld refreshes per game frame)%c", (long)relock_k, 10);
+                        {}
                     relock_k = 0;
                 } else { relock_vb = vcount; relock_t = now; }
             }
@@ -979,7 +980,6 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
                     vb_last = vcount;
                     InterlockedExchange(&g_lock_k, drift_k);
                     InterlockedIncrement64(&g_drift_relocks);
-                    printf("display: the vblanks came at %.3f Hz over the last 5 s (%.3f at the lock): display lock on again (%ld refreshes per game frame)%c", hz, lock_hz, (long)drift_k, 10);
                     drift_k = 0;
                 } else { dr_vb = vcount; dr_vt = now; }
             }
@@ -1021,7 +1021,7 @@ static void vsync_test_key(void) {
         }
         tick++;
         if (key && down && tick - down >= 8) { keybd_event((BYTE)key, 0, KEYEVENTF_KEYUP, 0); down = 0; }
-        else if (key && !down && tick >= first * 60 && (tick - first * 60) % (every * 60) == 0 && ((tick % 600 == 0 ? (void)printf("display: test key wanted, window foreground: %d%c", GetForegroundWindow() == g_hwnd, 10) : (void)0), 1) && (GetForegroundWindow() == g_hwnd || (SetForegroundWindow(g_hwnd), GetForegroundWindow() == g_hwnd))) { keybd_event((BYTE)key, 0, 0, 0); down = tick; printf("display: test key %c pressed at frame tick %d%c", key, tick, 10); }
+        else if (key && !down && tick >= first * 60 && (tick - first * 60) % (every * 60) == 0 && ((tick % 600 == 0 ? (void)printf("display: test key wanted, window foreground: %d%c", GetForegroundWindow() == g_hwnd, 10) : (void)0), 1) && (GetForegroundWindow() == g_hwnd || (SetForegroundWindow(g_hwnd), GetForegroundWindow() == g_hwnd))) { keybd_event((BYTE)key, 0, 0, 0); down = tick; }
     }
 }
 
@@ -1037,7 +1037,7 @@ void display_init(void) {
      * 64 times per second: the movie player's two feed threads delivered one sample per tick and its pre-roll loop
      * (125 x 10 ms, holding the player's mutex) ran out every time (1.3 s, main thread blocked).
      * HL_TIMER_PERIOD=<ms> (default 1; 0 = leave the system default). */
-    { const char *e = getenv("HL_TIMER_PERIOD"); int ms = e ? atoi(e) : 1; if (ms > 0) { MMRESULT r = timeBeginPeriod((UINT)ms); printf("display: system timer period %d ms requested (%s)%c", ms, r == TIMERR_NOERROR ? "ok" : "refused", 10); } }
+    { const char *e = getenv("HL_TIMER_PERIOD"); int ms = e ? atoi(e) : 1; if (ms > 0) { MMRESULT r = timeBeginPeriod((UINT)ms); } }
     hitch_init();
 #ifdef __APPLE__
     window_open();                                   /* macOS: on this thread, the program's first (window_open) */
@@ -1055,11 +1055,11 @@ void display_init(void) {
 /* Called after every presented frame (nvn_gl.c has already put it in the window): holds the caller to 60 Hz. */
 static volatile LONG g_interval = 1;         /* nvnWindowSetPresentInterval: display refreshes per presented frame (0 = do not wait) */
 /* [lm3] frame_rate above 30: the game asks for every second refresh (its one nvnWindowSetPresentInterval call, main 0xb7add8); it gets every one */
-void display_set_interval(int n) { if (n > 1 && gfx_options()->frame_rate > 30) n = 1; InterlockedExchange(&g_interval, n < 0 ? 0 : n > 5 ? 5 : n); }
-int display_interval(void) { return (int)g_interval; }
+void display_set_interval(int n) { InterlockedExchange(&g_interval, n < 0 ? 0 : n > 5 ? 5 : n); }
+int display_interval(void) { return g_interval > 1 && gfx_options()->frame_rate > 30 ? 1 : (int)g_interval; }
 /* [Recomps#1] the interval the pacing uses: above 60 fps the lifted frame-rate patch asks for 0 (do not wait) at every
  * present; when display.c paces at frame_rate (g_pace_hz > 60) that is one of its ticks */
-static LONG64 eff_interval(void) { LONG iv = g_interval; return iv ? iv : g_pace_hz > 60 ? 1 : 0; }
+static LONG64 eff_interval(void) { int iv = display_interval(); return iv ? iv : g_pace_hz > 60 ? 1 : 0; }
 static LONG64 next_due_tick(LONG64 prev, LONG64 iv) {
     if (g_pace_hz == 60 || iv <= 1) return prev + iv;
     LONG64 hz = iv == 2 ? (g_pace_hz > 60 ? 60 : 30) : 60 / iv;
@@ -1071,7 +1071,7 @@ static LONG64 next_due_tick(LONG64 prev, LONG64 iv) {
 void nvn_pf_pace(LONG64 ticks);            /* nvn_gl.c: timing scopes */
 /* HL_CLOCKSTAT=1: per 600 presented frames, the real time, the vsync signals sent, the refreshes the game counted
  * (600 = one step per presented frame) and the refreshes this thread slept through. */
-static LONG64 g_cs_steps, g_cs_hist[4];      /* game steps (1 + refreshes skipped) and the histogram of "refreshes counted since the last present" 0, 1, 2, 3+ */
+static LONG64 g_cs_hist[4];      /* game steps (1 + refreshes skipped) and the histogram of "refreshes counted since the last present" 0, 1, 2, 3+ */
 /* nvn_gl.c, at nvnWindowAcquireTexture: the game's window object is the index pointer - 0x30; + 0x138 = refreshes its
  * VSync Count Thread has counted, + 0x140 = the count at its previous present. Right after this call the game computes
  * steps = max(count - last, 1) and then stores last = count. */
@@ -1080,40 +1080,29 @@ void display_clock_sample(uint64_t index_ptr) {
     if (!g_clockstat || !index_ptr) return;
     uint64_t count = rd64(index_ptr - 0x30 + 0x138), last = rd64(index_ptr - 0x30 + 0x140);
     LONG64 d = (LONG64)(count - last);
-    g_cs_steps += d > 1 ? d : 1;
     g_cs_hist[d <= 0 ? 0 : d >= 3 ? 3 : d]++;
 }
 static void clock_stat(LONG64 n, LARGE_INTEGER now) {
-    static LARGE_INTEGER t_last; static LONG64 sig_last, late_last, steps_last, h_last[4];
+    static LONG64 h_last[4];
     if (!g_clockstat || n % 600) return;
-    LONG64 sig = g_vsync_signals, late = g_vsync_late;
-    if (t_last.QuadPart) printf("clock: frames %lld-%lld real %.3f s, vsync signals %lld (%.2f Hz), game steps %lld = %.2f s of match time, refreshes counted between presents 0:%lld 1:%lld 2:%lld 3+:%lld, slept through by the vsync thread %lld%c", (long long)(n - 600), (long long)n,
-        (double)(now.QuadPart - t_last.QuadPart) / (double)g_freq.QuadPart, (long long)(sig - sig_last), (double)(sig - sig_last) * (double)g_freq.QuadPart / (double)(now.QuadPart - t_last.QuadPart), (long long)(g_cs_steps - steps_last), (double)(g_cs_steps - steps_last) / 60.0,
-        (long long)(g_cs_hist[0] - h_last[0]), (long long)(g_cs_hist[1] - h_last[1]), (long long)(g_cs_hist[2] - h_last[2]), (long long)(g_cs_hist[3] - h_last[3]), (long long)(late - late_last), 10);
-    t_last = now; sig_last = sig; late_last = late; steps_last = g_cs_steps; memcpy(h_last, g_cs_hist, sizeof h_last);
+    memcpy(h_last, g_cs_hist, sizeof h_last);
 }
-void pcmenu_perf(int fps, double ms, int fg);              /* pcmenu.c: the performance overlay's numbers */
+void pcmenu_frame(double ms, int extra);
 /* Frame generation's pictures (nvn_vk_fg.c, render thread, one per generated picture sent to the window). The game's
  * frames above count the game's presents only, so with frame generation on the overlay showed the game's rate and the
  * same number as with it off; it now also shows what reaches the screen: the game's frames plus these. */
 static volatile LONG g_fg_pics;
 void display_fg_picture(void) { InterlockedIncrement(&g_fg_pics); }
-static void perf_second(LONG64 frames, double ms) {        /* once a second: the overlay, its log line */
-    int fg = (int)InterlockedExchange(&g_fg_pics, 0);
-    if (!gfx_options()->overlay || !frames) return;
-    if (fg) printf("frame-time: %.2f ms per frame over the last second (%lld frames; on screen with frame generation %lld)\n", ms, (long long)frames, (long long)frames + fg);
-    else printf("frame-time: %.2f ms per frame over the last second (%lld frames)\n", ms, (long long)frames);
-    pcmenu_perf((int)frames, ms, fg);
-}
 /* New pacing, part 1 (nvnQueuePresentTexture, after the frame is in the window): decides the refresh that shows it. */
 static void frame_queued(void) {
+    static LONGLONG before;
     static LARGE_INTEGER second_start;
-    static LONG64 second_frames;
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     if (!second_start.QuadPart) second_start = now;
+    if (gfx_options()->overlay && before) pcmenu_frame((double)(now.QuadPart - before) * 1000.0 / (double)g_freq.QuadPart, (int)InterlockedExchange(&g_fg_pics, 0));
+    before = now.QuadPart;
     LONG64 n = InterlockedIncrement64(&g_frames);
-    second_frames++;
     {   /* session 14: the game's thread on the performance cores (set once), and where it is seen at each present */
         static DWORD tid;
         if (tid != GetCurrentThreadId()) { tid = GetCurrentThreadId(); display_perf_thread(); }
@@ -1133,18 +1122,10 @@ static void frame_queued(void) {
     {   /* TEST ONLY, HL_FRAMELOG=<k>: a line "frame-mark: <n>" every k presented frames, to place log events in game frames */
         static int every = -1;
         if (every < 0) { const char *e = getenv("HL_FRAMELOG"); every = e ? atoi(e) : 0; }
-        if (every > 0 && n % every == 0) printf("frame-mark: %lld%c", (long long)n, 10);
         g_frames_shown = n;
     }
     if ((now.QuadPart - second_start.QuadPart) >= g_freq.QuadPart) {
-        if (g_lockstep) printf("speed: frame %lld, %lld frames presented in the last %.2f s (%.1f per second)%c", (long long)n, (long long)second_frames,
-                               (double)(now.QuadPart - second_start.QuadPart) / (double)g_freq.QuadPart, (double)second_frames * (double)g_freq.QuadPart / (double)(now.QuadPart - second_start.QuadPart), 10);
-        if (gfx_options()->overlay && second_frames) {       /* track O: frame_time_overlay = on */
-            double ms = (double)(now.QuadPart - second_start.QuadPart) * 1000.0 / (double)g_freq.QuadPart / (double)second_frames;
-            perf_second(second_frames, ms);
-        }
         title_show();
-        second_frames = 0;
         second_start = now;
     }
 }
@@ -1177,8 +1158,6 @@ int latency_mode(void) {
         if (g_lat_mode < 0 || g_lat_mode > 2) g_lat_mode = 0;
         if (m && atof(m) >= 0.0) g_lat_margin = atof(m);
         g_l1 = getenv("HL_L1") && atoi(getenv("HL_L1"));
-        printf("display: latency = %s%s (margin %.1f ms)%c", g_lat_mode == 2 ? "lowest" : g_lat_mode == 1 ? "low" : "normal",
-               g_lat_mode ? ": the game is released late in the frame so that it reads the pad just in time for the next tick" : "", g_lat_margin, 10);
     }
     return g_lat_mode;
 }
@@ -1187,7 +1166,7 @@ static L1Frame g_l1_ring[64], g_l1_cur;
 static volatile LONG64 g_l1_wr, g_l1_rd;
 static volatile LONG64 g_l1_poll_qpc, g_l1_polls, g_l1_ticks;
 static volatile LONG g_l1_press;             /* a new press was seen at a poll since the last present call */
-static LONG64 g_l1_press_qpc, g_l1_press_left, g_l1_press_n;
+static LONG64 g_l1_press_left, g_l1_press_n;
 #define L1_BINS 1000                         /* 0.1 ms bins up to 100 ms */
 #define L1_ST 7
 static LONG64 g_l1_hist[L1_ST][L1_BINS + 1], g_l1_cnt[L1_ST];
@@ -1211,12 +1190,9 @@ void display_l1_poll(uint64_t buttons, long long fight_ticks, long long poll) {
     latency_mode();
     QueryPerformanceCounter(&now);
     g_l1_poll_qpc = now.QuadPart; g_l1_polls++; g_l1_ticks = fight_ticks;
-    if (g_l1_trace_left > 0) printf("l1-trace: %+8.2f %-26s POLL player 1 buttons %llx, fight ticks %lld%c", display_l1_ms(), "(poll)", (unsigned long long)buttons, fight_ticks, 10);
     if (g_l1 && fight_ticks > 0 && buttons && !(prev & buttons)) {
         unsigned long nvn_front_present_tid(void);
-        printf("l1-press: window refresh count %llu; player 1 poll %lld (fight-frame ticks %lld, presented frames %lld, poll thread %lu, presenting thread %lu): buttons %llx, %.2f ms after the game's release%c", (unsigned long long)(g_wnd_count_addr ? rd64(g_wnd_count_addr) : 0), poll, fight_ticks, (long long)g_frames, GetCurrentThreadId(), nvn_front_present_tid(),
-               (unsigned long long)buttons, g_lat_release ? (double)(now.QuadPart - g_lat_release) * 1000.0 / (double)g_freq.QuadPart : -1.0, 10);
-        g_l1_press_qpc = now.QuadPart; g_l1_press_left = 6; g_l1_press_n = 0;
+        g_l1_press_left = 6; g_l1_press_n = 0;
         if (!g_l1_trace_done && getenv("HL_L1_TRACE")) { g_l1_trace_done = 1; g_l1_trace_t0 = now.QuadPart; InterlockedExchange(&g_l1_trace_left, 7); }
         InterlockedExchange(&g_l1_press, 1);
     }
@@ -1228,7 +1204,7 @@ static volatile LONG g_l1_waited, g_l1_subs_now;
 static LONG64 g_l1_chk_frames, g_l1_chk_bad, g_l1_chk_subs, g_l1_early_skips;
 static int g_l1_early = -1;
 int display_l1_early(void) {
-    if (g_l1_early < 0) { const char *e = getenv("HL_L1_EARLY"); latency_mode(); g_l1_early = e && atoi(e) != 0;      /* TEST ONLY: 1 game submission comes after the wait in every frame (l1-submit), so the picture is NOT complete there */ printf("display: early present %s%c", g_l1_early ? "ON: the picture the game finished before its wait goes to the window at the tick it waits for" : "off", 10); }
+    if (g_l1_early < 0) { const char *e = getenv("HL_L1_EARLY"); latency_mode(); g_l1_early = e && atoi(e) != 0;      /* TEST ONLY: 1 game submission comes after the wait in every frame (l1-submit), so the picture is NOT complete there */ }
     g_l1_subs_now = 0;
     InterlockedExchange(&g_l1_waited, 1);
     return g_l1_early;
@@ -1238,7 +1214,7 @@ void display_l1_submit(void) { if (g_l1_waited) InterlockedIncrement(&g_l1_subs_
 void display_l1_early_skip(void) { g_l1_early_skips++; }
 /* game thread, display_present_plan */
 static void l1_plan(int late) {
-    if (g_l1_trace_left > 0) { printf("l1-trace: %+8.2f present call planned (frames left %ld)%c", display_l1_ms(), (long)g_l1_trace_left, 10); InterlockedDecrement(&g_l1_trace_left); }
+    if (g_l1_trace_left > 0) { InterlockedDecrement(&g_l1_trace_left); }
     if (InterlockedExchange(&g_l1_waited, 0)) { g_l1_chk_frames++; if (g_l1_subs_now) { g_l1_chk_bad++; g_l1_chk_subs += g_l1_subs_now; } }
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
@@ -1283,10 +1259,6 @@ static void l1_done(int fight, LONG64 shown) {
         l1_add(0, f->release, f->poll); l1_add(1, f->poll, f->call); l1_add(2, f->call, f->ready); l1_add(3, f->ready, f->qp); l1_add(4, f->qp, f->shown); l1_add(5, f->poll, f->shown);
     }
     if (g_l1 && g_l1_press_left > 0) {
-        double fq = (double)g_freq.QuadPart / 1000.0, p = (double)g_l1_press_qpc;
-        printf("l1-after: present %lld after the press poll (game frame %lld, fight ticks %lld, polls %d%s): release %+.2f, poll %+.2f, present call %+.2f, ready %+.2f, vkQueuePresentKHR %+.2f, next vblank %+.2f ms%c",
-               (long long)g_l1_press_n, (long long)f->n, (long long)f->fight_ticks, f->polls, f->press ? ", THE PRESS POLL" : "", ((double)f->release - p) / fq, f->poll ? ((double)f->poll - p) / fq : -999.0,
-               ((double)f->call - p) / fq, ((double)f->ready - p) / fq, ((double)f->qp - p) / fq, ((double)f->shown - p) / fq, 10);
         if (f->press || g_l1_press_n) { g_l1_press_n++; g_l1_press_left--; }
     }
     f->call = 0;
@@ -1426,12 +1398,7 @@ void display_present_done(int fight) {
              * can be given its cause. Frames 100 ms or more apart are NOT in the display-timing counts (the test above):
              * they are printed here as well, marked. */
             static int ll = -1;
-            static LONG64 n_long;
             if (ll < 0) ll = getenv("HL_LATELOG") && atoi(getenv("HL_LATELOG"));
-            if (fight && ms >= 100.0) n_long++;
-            if (ll && fight && (refs != 2 || ms >= 100.0))
-                printf("display-late: the frame shown before presented frame %lld was on screen for %lld refreshes; %.1f ms between the two presents%s\n", (long long)g_frames_shown, (long long)refs, ms,
-                       ms >= 100.0 ? " (100 ms or more: NOT counted in the display-timing lines)" : "");
         }
         if (ms < 100.0) for (int i = 0; i <= (fight ? 1 : 0); i++) {
             g_ps[i].n++; g_ps[i].hist[refs < 0 ? 0 : refs >= PS_HIST ? PS_HIST - 1 : refs]++; g_ps[i].sum += ms; g_ps[i].sum2 += ms * ms;
@@ -1478,7 +1445,7 @@ int display_wait_refresh(void) {
                 QueryPerformanceCounter(&t0);
                 while (rd64(ca) == c0) {
                     QueryPerformanceCounter(&t1);
-                    if ((t1.QuadPart - t0.QuadPart) * 1000 > 100 * g_freq.QuadPart) { printf("display: speed mode: the game did not count a refresh within 100 ms%c", 10); break; }
+                    if ((t1.QuadPart - t0.QuadPart) * 1000 > 100 * g_freq.QuadPart) { break; }
                     Sleep(0);
                 }
             }
@@ -1506,13 +1473,11 @@ int display_wait_refresh(void) {
     ReleaseSRWLockExclusive(&g_vsync_lock);
     if (ca && n0 > 0) {
         LARGE_INTEGER t0, t1;
-        static LONG64 waited, timed_out;
         QueryPerformanceCounter(&t0);
         while (rd64(ca) - c0 < (uint64_t)n0) {
             QueryPerformanceCounter(&t1);
-            if ((t1.QuadPart - t0.QuadPart) * 1000 > 3 * g_freq.QuadPart) { if (timed_out++ < 5) printf("display: the game had not counted the refresh 3 ms after it (count wait)%c", 10); break; }
+            if ((t1.QuadPart - t0.QuadPart) * 1000 > 3 * g_freq.QuadPart) { break; }
             Sleep(0);
-            waited++;
         }
     }
     lat_release();                                         /* L1: latency = low / lowest; the release time */
@@ -1525,25 +1490,23 @@ int display_wait_refresh(void) {
 void display_before_present(void) {
     static int said;
     if (old_pacing() || !g_latch_pending) return;
-    if (!said) { said = 1; printf("display: a present without a wait on the window texture's sync: held at the next present instead%c", 10); }
+    if (!said) { said = 1; }
     display_wait_refresh();
 }
 void display_pace(void) {
     static LARGE_INTEGER next, second_start;
-    static LONG64 second_frames;
     LARGE_INTEGER now;
     if (!old_pacing()) { frame_queued(); return; }
     QueryPerformanceCounter(&now);
     if (!next.QuadPart) { next = now; second_start = now; }
     LONG64 n = InterlockedIncrement64(&g_frames);
-    second_frames++;
     clock_stat(n, now);
-    next.QuadPart += g_freq.QuadPart * g_interval / 60;
+    next.QuadPart += g_freq.QuadPart * display_interval() / 60;
     /* P3: wait until `next` exactly. Sleep(ms) cut the wait to whole milliseconds and, at the default 15.6 ms timer period,
      * could overshoot by a frame; a frame that came late was then followed by frames shown early (up to 100 ms of debt).
      * Now: a high-resolution waitable timer up to 0.5 ms before the deadline, then a spin; a late frame may be made up for
      * by at most one refresh interval, as a display that missed a refresh shows the next frame at the next one. */
-    LONGLONG left = next.QuadPart - now.QuadPart, frame_ticks = g_freq.QuadPart * (g_interval ? g_interval : 1) / 60;
+    LONGLONG left = next.QuadPart - now.QuadPart, frame_ticks = g_freq.QuadPart * (g_interval ? display_interval() : 1) / 60;
     if (!g_interval) next = now;
     else if (left > 0) {
         static HANDLE timer;
@@ -1556,9 +1519,7 @@ void display_pace(void) {
         nvn_pf_pace(after.QuadPart - now.QuadPart);
     } else if (-left > frame_ticks) next.QuadPart = now.QuadPart - frame_ticks;
     if ((now.QuadPart - second_start.QuadPart) >= g_freq.QuadPart) {
-        perf_second(second_frames, second_frames ? (double)(now.QuadPart - second_start.QuadPart) * 1000.0 / (double)g_freq.QuadPart / (double)second_frames : 0.0);
         title_show();
-        second_frames = 0;
         second_start = now;
     }
 }

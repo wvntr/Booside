@@ -182,7 +182,6 @@ static int cmp_sum(const void *a, const void *b) { double x = ((const Sum *)a)->
 /* Render thread, at every present: `ms` = time since the previous present; `battle` = the frame had compute dispatches. */
 void hitch_frame(long long frame, double ms, int battle) {
     static FILETIME idle0, kern0, user0, pk0, pu0;
-    static DWORD faults0;
     static int said;
     Bucket b[NB];
     int n;
@@ -199,8 +198,7 @@ void hitch_frame(long long frame, double ms, int battle) {
     GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc);
 #define FT(x) (((ULONGLONG)(x).dwHighDateTime << 32) | (x).dwLowDateTime)
     double d_idle = (double)(FT(idle) - FT(idle0)), d_all = (double)(FT(kern) - FT(kern0)) + (double)(FT(user) - FT(user0)), d_us = (double)(FT(pk) - FT(pk0)) + (double)(FT(pu) - FT(pu0));
-    DWORD d_faults = pmc.PageFaultCount - faults0;
-    idle0 = idle; kern0 = kern; user0 = user; pk0 = pk; pu0 = pu; faults0 = pmc.PageFaultCount;
+    idle0 = idle; kern0 = kern; user0 = user; pk0 = pk; pu0 = pu;
     if (ms <= (double)g_hitch_ms || frame < 3) return;
     qsort(b, (size_t)n, sizeof b[0], cmp_bucket);
     double counted = 0;
@@ -211,10 +209,7 @@ void hitch_frame(long long frame, double ms, int battle) {
         said++;
         rpt_begin();                              /* [Recomps#1] the line in one write (hostrt.c): it is printed on the render thread */
 #define printf rpt_printf
-        printf("hitch: frame %lld%s %.1f ms | system CPU %.0f%% busy, this process %.0f%% of it | %lu page faults |", frame, battle ? " (battle)" : "", ms,
-               d_all > 0 ? 100.0 * (d_all - d_idle) / d_all : 0.0, d_all - d_idle > 0 ? 100.0 * d_us / (d_all - d_idle) : 0.0, (unsigned long)d_faults);
-        for (int i = 0, shown = 0; i < n && shown < 7; i++) { if (b[i].ms < 1.5 && shown) continue; printf(" [%.1f ms %s]", b[i].ms, b[i].key); shown++; }
-        printf("\n");
+        for (int i = 0, shown = 0; i < n && shown < 7; i++) { if (b[i].ms < 1.5 && shown) continue; shown++; }
 #undef printf
         rpt_end();
     }
@@ -254,5 +249,4 @@ void hitch_init(void) {
     g_hitch_ms = atoi(e);
     InitializeSRWLock(&g_lock);
     CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
-    printf("hitch: frames over %d ms are attributed (HL_HITCH)\n", g_hitch_ms);
 }

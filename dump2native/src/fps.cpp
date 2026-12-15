@@ -138,7 +138,7 @@ std::vector<Site> sites(const Image& im, int64_t entry, int64_t end) {
         bool fp = l->fp;
         uint32_t size = l->size, rt = l->rt, rn = l->rn;
         int64_t off = l->off;
-        if (rn == 31 || (fp && size != 4) || (!fp && size > 4)) continue; // stack slots; 64-bit fields
+        if (rn == 31 || (fp && size != 4) || (!fp && size > 4)) continue; // stack slots, 64-bit fields
         int64_t load = pc - 4;
         // the op that reads rt, before rt or the base change
         struct Op { int64_t q; uint32_t rd; Kind kind; uint32_t other; };
@@ -181,7 +181,6 @@ std::vector<Site> sites(const Image& im, int64_t entry, int64_t end) {
         uint32_t rd = op->rd, one_reg = op->other;
         Kind kind = op->kind;
         // a copy of the base (mov xd, xn) between the load and the store: the store may name it (`mov x19, x0` at entry).
-        // Every byte offset is taken, as the Rust tool does (unaligned words included).
         std::optional<uint32_t> alias;
         for (int64_t p = load + 4; p < opc; p++) alias = step_alias(alias, im.word(p), rn);
         // the store of rd (or of a CSEL that takes it: t = max(t - 1, 0)) to the same field, also the target of a
@@ -270,7 +269,7 @@ std::string patch_op(const Site& s, const std::string& stmt) {
         return float_operand(s, stmt, one_, t);
     }
     case Kind::FReg:
-        if (s.one != s.val) { // x +/- a, a any float: a x this update's step (frames of game time; fractional, so motion stays smooth)
+        if (s.one != s.val) { // x +/- a, a any float: a x this update's step (frames of game time, fractional, so motion stays smooth)
             std::string a = std::format("c->v[{}].f[0]", s.one);
             std::string t = std::format("({} * fps_fs(c, {}, {}))", a, key, field);
             return float_operand(s, stmt, a, t);
@@ -282,4 +281,4 @@ std::string patch_op(const Site& s, const std::string& stmt) {
     return replace_first(stmt, from, to);
 }
 
-} // namespace hl::lifter::fps
+}

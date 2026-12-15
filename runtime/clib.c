@@ -389,8 +389,6 @@ static int guest_scan(const char *input, const char *fmt, Args *a) {
     return matches == 0 && input_failure ? -1 : matches;
 }
 static void c_sscanf(Ctx *c) { Args a; args_direct(&a, c, 2); RET((int64_t)guest_scan(STR(0), STR(1), &a)); }
-/* host-side entry for self-tests: scans with the variadic arguments taken from c exactly as a guest call would pass them */
-int clib_guest_sscanf(Ctx *c) { c_sscanf(c); return (int)(int32_t)c->x[0]; }
 
 /* ---------------------------------------------------------------- searching and sorting
  * The comparator is guest code: int (*)(const void *, const void *). */

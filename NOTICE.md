@@ -14,7 +14,7 @@ details. The full text is in `LICENSE`.
 
 Our changes to copied files are marked `[Recomps#1]` (the project's working name before B2recomp).
 
-AI helped in reverse engineering the game, with Ghidra and the open-source project REA.
+Originally, AI helped in reverse engineering the game, with Ghidra and the open-source project REA.
 
 ## Code copied from other projects
 
@@ -30,16 +30,13 @@ AI helped in reverse engineering the game, with Ghidra and the open-source proje
 | `dump2native/third_party/nlohmann/json.hpp` | [JSON for Modern C++](https://github.com/nlohmann/json) v3.11.3 single header (SHA-256 `9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6`), by Niels Lohmann: the build's state, stamp and manifest files | MIT (`dump2native/third_party/nlohmann/LICENSE.MIT`) | None |
 | `dump2native/third_party/zstd/` | [Zstandard](https://github.com/facebook/zstd) v1.5.7 (release tarball SHA-256 `eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3`), by Meta Platforms: `zstd.h`, `zstd_errors.h` and the decoder-only single file `zstddeclib.c` made by the project's own `build/single_file_libs/combine.py`; reads the compressed files of a `.nup` package | BSD-3-Clause, or GPL-2.0 at the user's option (`dump2native/third_party/zstd/LICENSE`) | None |
 | `runtime/third_party/stb_truetype.h` | [stb](https://github.com/nothings/stb) `stb_truetype.h` v1.26, by Sean Barrett | Public domain or MIT (the file's own text) | None |
-| `runtime/third_party/RussoOne-pcmenu.ttf`, `runtime/third_party/MPLUSRounded1c-pcmenu.ttf` | Russo One Regular and M PLUS Rounded 1c ExtraBold (the launcher's fonts, `launcher/ui/fonts/`), the PC menu's fonts | SIL Open Font License 1.1 (`runtime/third_party/OFL-RussoOne.txt`, `runtime/third_party/OFL-MPLUSRounded1c.txt`) | Subset to Latin-1 and a few punctuation marks (`pyftsubset`) |
+| `runtime/third_party/RussoOne-pcmenu.ttf`, `runtime/third_party/MPLUSRounded1c-pcmenu.ttf` | Russo One Regular and M PLUS Rounded 1c ExtraBold (the PC menu's fonts) | SIL Open Font License 1.1 (`runtime/third_party/OFL-RussoOne.txt`, `runtime/third_party/OFL-MPLUSRounded1c.txt`) | Subset to Latin-1 and a few punctuation marks (`pyftsubset`) |
 | `runtime/third_party/imgui/` | [Dear ImGui](https://github.com/ocornut/imgui) v1.93.1, by Omar Cornut and contributors: the core sources without the demo and the backends; the PC menu (`runtime/pcmenu_ui.cpp`) | MIT (`runtime/third_party/imgui/LICENSE.txt`) | None |
 | `runtime/third_party/fsr3/` (issue 118) | [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) tag v1.1.4 (commit `c6efa6b`, 2025-05-08): the FSR 3.1.4 upscaler's GLSL passes and GPU headers, 27 files, copied; `runtime/nvn_vk_fsr.c` ports the host logic of the SDK's `ffx_fsr3upscaler.cpp` (constants, resources, clears, the order of the passes) to C | MIT (`runtime/third_party/fsr3/LICENSE.txt`) | One line: `rw_luma_history`'s format qualifier `rgba8` became `rgba16f`, the format AMD's host gives that image (marked `[witchtime]`) |
 | `runtime/third_party/ffx_api/` | [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) FFX API headers (`ffx_api.h`, `ffx_api_vk.h`, `ffx_upscale.h`, `ffx_framegeneration.h`) for runtime-loaded FSR 4 upscaling and FSR Frame Generation; no DLL of AMD's is here or in a release (`dump2native runtimes` downloads them from the SDK's tag v2.4.0 on the player's PC once the player accepts AMD's licence, or the player puts their own copies there) | MIT (`runtime/third_party/ffx_api/LICENSE.txt`) | None |
 | `runtime/nvn_vk_xess.c` | Intel XeSS Super Resolution, loaded at run time from the player's `libxess.dll`: the C structures and functions of the [XeSS SDK](https://github.com/intel/xess)'s Vulkan interface (`xess.h`, `xess_vk.h`) declared in our own words; no header and no DLL of Intel's is here or in a release (`dump2native runtimes --accept-licenses intel` downloads `bin/libxess.dll` and `LICENSE.txt` from the SDK's tag v3.0.2 on the player's PC once the player accepted Intel's licence) | Intel Simplified Software License (the DLL, on the player's PC); our declarations are under this project's licence | Not copied |
 
-Our own files (everything else: `scripts/`, `launcher/`, `dump2native/` apart from the ports above, among them
-`dump2native/src/sdklift.cpp` and `dump2native/src/tables.cpp`, new runtime files) are under the same licence.
-`dump2native/src/setup.cpp` follows the structure of ssbu-recomp's `scripts/setup.py` (resumable steps, state file,
-logs).
+Our own files (everything else: `scripts/`, `menu/`, `dump2native/` apart from the ports above, among them `dump2native/src/sdklift.cpp` and `dump2native/src/tables.cpp`, new runtime files) are under the same licence. `dump2native/src/setup.cpp` follows the structure of ssbu-recomp's `scripts/setup.py` (resumable steps, state file, logs).
 
 ## Public sources cited for values in the runtime
 
@@ -70,22 +67,9 @@ No code is copied from these; they are named in comments as the source of number
 | LLVM / clang (optional MSVC build, `--toolchain msvc`) | 9.0.0 | Apache-2.0 with LLVM exception |
 | unicorn-engine (Rust crate, only in `tools/lifter-check`, a developer's check never built for or shipped to players; removed with the Rust code in phase 1c, listed for the history) | 2.1.5 | GPL-2.0 |
 
-The game is never distributed in any form: every player builds it locally with `dump2native setup` (`dump2native`; the launcher runs it). The **builder
-package** (`scripts/make_package.py`) contains this source plus the tools above in `deps\` (llvm-mingw trimmed to x86_64,
-Python with lz4 and Pillow, SDL3, Vulkan-Headers, `hl_glslang.dll`, the Microsoft Visual C++ runtime files that DLL
-needs), with their licences in `licenses\` and `THIRD-PARTY-NOTICES.md`. `hl_glslang.dll` is the one program of ours
-in it in compiled form (`runtime/vk_glslang_shim.c` linked with glslang and SPIRV-Tools); its corresponding source is
-in the package itself (GPL-3.0 section 6), plus glslang 16.6.0's public source. A build with
-llvm-mingw links parts of the MinGW-w64 runtime into `hotel-luigi-runtime.exe` and `launcher.exe`; the build copies the
-runtime's notices (`COPYING.MinGW-w64-runtime.txt`, from the toolchain's `x86_64-w64-mingw32/share/mingw32/`) beside
-them.
+The game is never distributed in any form: every player builds it locally with `dump2native setup` (`dump2native`, started by `booside.exe`). The **builder package** (`scripts/make_package.py`) contains this source plus the tools above in `deps\` (llvm-mingw trimmed to x86_64, Python with lz4 and Pillow, SDL3, Vulkan-Headers, `hl_glslang.dll`, the Microsoft Visual C++ runtime files that DLL needs), with their licences in `licenses\` and `THIRD-PARTY-NOTICES.md`. `hl_glslang.dll` is the one program of ours in it in compiled form (`runtime/vk_glslang_shim.c` linked with glslang and SPIRV-Tools); its corresponding source is in the package itself (GPL-3.0 section 6), plus glslang 16.6.0's public source. A build with llvm-mingw links parts of the MinGW-w64 runtime into `booside-runtime.exe` and `booside.exe`; the build copies the runtime's notices (`COPYING.MinGW-w64-runtime.txt`, from the toolchain's `x86_64-w64-mingw32/share/mingw32/`) beside them.
 
 ## Not included
 
-No code, data, assets, icons, fonts, firmware or keys of Nintendo, PlatinumGames or SEGA, and nothing generated from
-them. Names of SDK functions and addresses used for interoperability appear in comments and in
-`lm3/lifter/sdklift_roots.txt`. `dump2native/src/game.cpp` and `game.h` (earlier `games/lm3/hlbuild/mod.rs`, Rust) hold SHA-256 hashes and sizes of the supported version's files, to
-check a player's dump before building.
-<!-- OPEN before publishing (notes/release-audit.md section 5): confirm with the ssbu-recomp author how they want to be
-     credited (no per-file copyright lines upstream); confirm the suyu revision mx_ops.h came from (ssbu-recomp's
-     gen_mxops.py). -->
+Code, data, assets, icons, fonts, firmware or keys of Nintendo, PlatinumGames or SEGA, and anything generated from them. Names of SDK functions and addresses used for interoperability appear in comments and in `lm3/lifter/sdklift_roots.txt`. `dump2native/src/game.cpp` and `game h` (earlier `games/lm3/hlbuild/mod.rs`, Rust) hold SHA-256 hashes and sizes of the supported version's files, to check a player's dump before building.
+<!-- OPEN before publishing (notes/release-audit.md section 5): confirm with the ssbu-recomp author how they want to be credited (no per-file copyright lines upstream); confirm the suyu revision mx_ops.h came from (ssbu-recomp's gen_mxops.py). -->

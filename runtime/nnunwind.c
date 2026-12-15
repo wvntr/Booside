@@ -38,7 +38,6 @@ ecomp_nro.py) gives
 
 int cxxrt_readable(uint64_t p, size_t n);               /* nncxxrt.c */
 
-static int g_log;
 static volatile LONG g_throws, g_cleanups, g_skipped;
 
 /* ---------------------------------------------------------------- DWARF readers */
@@ -93,8 +92,7 @@ static int parse_fde(uint64_t at, Fde *f) {
             if (*a == 'L') lsda_enc = *q++;
             else if (*a == 'R') fde_enc = *q++;
             else if (*a == 'P') { unsigned e = *q++; read_enc(&q, e & 0x7f, 0); }
-            else if (*a == 'S') { }
-            else return 0;
+            else if (!(*a == 'S')) return 0;
         }
         p += alen;
     } else if (aug[0]) return 0;
@@ -243,10 +241,7 @@ static int frame(Ctx *c, uint64_t exc, Regs *cur, EhPad *pad, uint64_t *cfa, con
     if (!parse_fde(fn.fde, &f)) { *stop = "FDE not understood"; return 0; }
     eh_personality(c, cur->pc - 4, exc, pad);
     pad->function = fn;
-    uint64_t pc = cur->pc;
     if (!step(&f, cur, cfa)) { *stop = "CFI of a frame not understood"; return 0; }
-    if (g_log) printf("unwind:   f_%llx call at %llx cfa %llx: %s\n", (unsigned long long)fn.start, (unsigned long long)pc - 4, (unsigned long long)*cfa,
-                      pad->kind == EH_HANDLER ? "HANDLER" : pad->kind == EH_CLEANUP ? "cleanup" : "-");
     return 1;
 }
 
@@ -266,17 +261,11 @@ static void eh_raise(Ctx *c, int reason) {
             if (pad.kind == EH_HANDLER) { found = 1; break; }
         }
         if (found && !resume_entry(pad.landing_pad, &owner)) {
-            printf("\nunwind: %s thrown at 0x%llx has its handler at %llx in %s, which has no resume entry (main is lifted without them; a module needs `python build.py nro <module> --relift`)\n",
-                   eh_type_name(exc), (unsigned long long)c->x[30] - 4, (unsigned long long)pad.landing_pad, owner);
             eh_terminate(c, "the handler cannot be entered");
         }
         if (!found) {
-            printf("\nunwind: %s thrown at 0x%llx: no handler in %d frames (%s)\n", eh_type_name(exc), (unsigned long long)c->x[30] - 4, depth, stop);
             eh_terminate(c, "no handler");
         }
-        if (g_log || seq <= 3)
-            printf("unwind: throw #%ld of %s at 0x%llx: handler in %s f_%llx (landing pad %llx), %d frames up\n", (long)seq, eh_type_name(exc),
-                   (unsigned long long)c->x[30] - 4, owner, (unsigned long long)pad.function.start, (unsigned long long)pad.landing_pad, depth);
     }
     /* phase 2 (and every _Unwind_Resume): the nearest pad from here */
     regs_from(c, &cur);
@@ -287,7 +276,7 @@ static void eh_raise(Ctx *c, int reason) {
         void (*fn)(Ctx *, uint64_t) = resume_entry(pad.landing_pad, &owner);
         if (!fn) {
             if (pad.kind == EH_HANDLER) eh_terminate(c, "the handler is in code without resume entries");
-            if (InterlockedIncrement(&g_skipped) <= 8) printf("unwind: clean-up pad %llx in %s skipped (no resume entry)\n", (unsigned long long)pad.landing_pad, owner);
+            if (InterlockedIncrement(&g_skipped) <= 8) {}
             continue;
         }
         for (int i = 19; i <= 29; i++) c->x[i] = at.x[i];
@@ -302,20 +291,14 @@ static void eh_raise(Ctx *c, int reason) {
          * nro_catch_call() made when that function was entered. */
         jmp_buf *jb = catch_take(cfa, NULL);
         if (!jb) {
-            printf("\nunwind: f_%llx handled an exception but was not entered through nro_catch_call (frame %llx)\n", (unsigned long long)pad.function.start, (unsigned long long)cfa);
             eh_terminate(c, "no host frame to return to");
         }
         longjmp(*jb, 1);
     }
-    printf("\nunwind: ran out of frames while unwinding (%s)\n", stop);
     eh_terminate(c, "unwinding ran past the last frame");
 }
 
-void unwind_report(FILE *out) {
-    if (g_throws) fprintf(out, "unwind: %ld exceptions thrown, %ld clean-up pads run, %ld skipped\n", (long)g_throws, (long)g_cleanups, (long)g_skipped);
-}
 
 void register_unwind_imports(void) {
-    g_log = getenv("HL_UNWIND_LOG") != NULL;
     eh_set_unwinder(eh_raise);
 }

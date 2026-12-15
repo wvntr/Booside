@@ -38,11 +38,10 @@ static struct {
 static struct { VkStructureType sType; void *pNext; VkBool32 f[2]; } g_fsr4_feat[3];
 
 static void fsr4_off(const char *why, unsigned r) {
-    if (A4.ok >= 0) { if (r) printf("nvn_vk_fsr4: FSR 4 is off, FSR 3.1 takes its place: %s (AMD's result %u)\n", why, r); else printf("nvn_vk_fsr4: FSR 4 is off, FSR 3.1 takes its place: %s\n", why); }
     A4.ok = -1;
 }
 static int fsr4_file(const wchar_t *dir, const wchar_t *name) { wchar_t p[MAX_PATH + 48]; _snwprintf(p, MAX_PATH + 48, L"%ls\\%ls", dir, name); p[MAX_PATH + 47] = 0; return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
-static int fsr4_find(void) {                       /* the player's loader DLL: beside the launcher (the folder above), else beside this program */
+static int fsr4_find(void) {                       /* the player's loader DLL: beside booside.exe (the folder above), else beside this program */
     wchar_t exe[MAX_PATH], up[MAX_PATH];
     if (A4.dir[0]) return 1;
     DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
@@ -61,24 +60,22 @@ static int fsr4_find(void) {                       /* the player's loader DLL: b
 static void **fsr4_device_exts(const VkExtensionProperties *dext, uint32_t ndext, void **tail) {
     static const char *const k_name[3] = {"VK_KHR_cooperative_matrix", "VK_EXT_shader_float8", "VK_KHR_compute_shader_derivatives"};
     static const uint32_t k_stype[3] = {1000506000u, 1000567000u, 1000201000u};
-    int n = 0;
     if (V.props.vendorID != 0x1002 || !fsr4_find()) return tail;
     for (int i = 0; i < 3; i++) if (has_name(dext, ndext, k_name[i])) {
-        D.exts[D.next++] = k_name[i]; g_fsr4_feat[i].sType = (VkStructureType)k_stype[i]; *tail = &g_fsr4_feat[i]; tail = &g_fsr4_feat[i].pNext; n++;
+        D.exts[D.next++] = k_name[i]; g_fsr4_feat[i].sType = (VkStructureType)k_stype[i]; *tail = &g_fsr4_feat[i]; tail = &g_fsr4_feat[i].pNext;
     }
     A4.ext = 1;
-    printf("nvn_vk_fsr4: amd_fidelityfx_loader_vk.dll found in %ls: the device is made with %d of the 3 extensions of the FSR 4 models (cooperative matrix, 8-bit floats, compute derivatives)\n", A4.dir, n);
     return tail;
 }
-static void fsr4_msg(uint32_t type, const wchar_t *m) { if (A4.msgs++ < 32) printf("nvn_vk_fsr4: AMD's %s: %ls\n", type ? "warning" : "error", m); }
+static void fsr4_msg(uint32_t type, const wchar_t *m) { if (A4.msgs++ < 32) {} }
 /* AMD's loader DLL and its five functions (also nvn_vk_fg.c, frame generation). NULL when loaded, else why not. */
 static const char *fsr4_load(void) {
     wchar_t p[MAX_PATH + 48];
     if (A4.lib) return A4.dispatch ? NULL : "amd_fidelityfx_loader_vk.dll has no ffxCreateContext / ffxDestroyContext / ffxQuery / ffxDispatch / ffxConfigure";
-    if (!fsr4_find()) return "no amd_fidelityfx_loader_vk.dll beside booside.exe (Get FSR 4 in the launcher's Upscaling settings, or copy AMD's Vulkan DLLs there from the FSR SDK 2.4.0 or a Vulkan game that has FSR 4, then start again)";
+    if (!fsr4_find()) return "no amd_fidelityfx_loader_vk.dll beside booside.exe (Get FSR 4 in booside.exe's Extras tab, or copy AMD's Vulkan DLLs there from the FSR SDK 2.4.0 or a Vulkan game that has FSR 4, then start again)";
     _snwprintf(p, MAX_PATH + 48, L"%ls\\amd_fidelityfx_loader_vk.dll", A4.dir); p[MAX_PATH + 47] = 0;
     A4.lib = LoadLibraryExW(p, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);      /* (its folder first: the loader takes the effect DLLs from beside itself) */
-    if (!A4.lib) { printf("nvn_vk_fsr4: LoadLibrary of amd_fidelityfx_loader_vk.dll: error %lu\n", (unsigned long)GetLastError()); return "amd_fidelityfx_loader_vk.dll did not load"; }
+    if (!A4.lib) { return "amd_fidelityfx_loader_vk.dll did not load"; }
     PfnFfxCreateContext cr = (PfnFfxCreateContext)(void *)GetProcAddress(A4.lib, "ffxCreateContext");
     A4.destroy = (PfnFfxDestroyContext)(void *)GetProcAddress(A4.lib, "ffxDestroyContext"); A4.query = (PfnFfxQuery)(void *)GetProcAddress(A4.lib, "ffxQuery");
     A4.configure = (PfnFfxConfigure)(void *)GetProcAddress(A4.lib, "ffxConfigure"); PfnFfxDispatch di = (PfnFfxDispatch)(void *)GetProcAddress(A4.lib, "ffxDispatch");
@@ -108,9 +105,8 @@ static int fsr4_setup(void) {                      /* render thread, once */
         if (at < sizeof all) at += (size_t)snprintf(all + at, sizeof all - at, "%s%s", at ? ", " : "", names[i]);
         if (!A4.ver && names[i][0] == '4') { A4.ver = ids[i]; snprintf(A4.name, sizeof A4.name, "%s", names[i]); }      /* the first 4.x: the newest (the name is copied: AMD may reuse its memory) */
     }
-    if (!A4.ver) { printf("nvn_vk_fsr4: versions offered here: %s\n", all); fsr4_off("AMD's library offers no FSR 4 for this GPU and driver (Radeon RX 6000 or newer, Adrenalin 26.10.1 or newer)", 0); return 0; }
+    if (!A4.ver) { fsr4_off("AMD's library offers no FSR 4 for this GPU and driver (Radeon RX 6000 or newer, Adrenalin 26.10.1 or newer)", 0); return 0; }
     A4.ok = 1;
-    printf("nvn_vk_fsr4: FSR %s ready (the player's DLLs in %ls; versions offered: %s)\n", A4.name, A4.dir, all);
     return 1;
 }
 static void fsr4_retire(void) {                    /* the context in use goes to the list of the replaced */
@@ -171,7 +167,6 @@ static int fsr4_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
         ffxReturnCode_t r = A4.create(&x->c, &x->up.header, NULL);
         if (r != FFX_API_RETURN_OK || !x->c) { free(x); fsr4_off("the FSR 4 context was not created", r); return 0; }
         A4.cur = x; A4.w = mw; A4.h = mh; A4.uw = muw; A4.uh = muh; A4.hdr = hdr; reset = 1;
-        printf("nvn_vk_fsr4: context %lld made: FSR %s, up to %dx%d to %dx%d, %s colour\n", (long long)++A4.made, A4.name, mw, mh, muw, muh, hdr ? "HDR" : "SDR");
     }
     vt_layout(mv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);      /* AMD: inputs read-only, the output general (as FI_OUT is) */
     struct ffxDispatchDescUpscale d; memset(&d, 0, sizeof d);
@@ -180,7 +175,7 @@ static int fsr4_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
     d.color = fsr4_res(vc, FFX_API_RESOURCE_STATE_COMPUTE_READ, &bad); d.depth = fsr4_res(vd, FFX_API_RESOURCE_STATE_COMPUTE_READ, &bad);
     d.motionVectors = fsr4_res(mv, FFX_API_RESOURCE_STATE_COMPUTE_READ, &bad); d.output = fsr4_res(out, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS, &bad);
     d.motionVectors.description.usage &= ~(uint32_t)FFX_API_RESOURCE_USAGE_UAV;      /* read only here, whatever else we write it with */
-    if (bad) { vt_layout(mv, VK_IMAGE_LAYOUT_GENERAL); printf("nvn_vk_fsr4: an image has Vulkan format %d, which AMD's interface has no name for\n", bad); fsr4_off("an image format AMD's interface cannot take", 0); return 0; }
+    if (bad) { vt_layout(mv, VK_IMAGE_LAYOUT_GENERAL); fsr4_off("an image format AMD's interface cannot take", 0); return 0; }
     d.jitterOffset.x = F.k.jitterOffset[0]; d.jitterOffset.y = F.k.jitterOffset[1];      /* pixels, as FSR 3.1 takes them */
     d.motionVectorScale.x = (float)w; d.motionVectorScale.y = (float)h;      /* ours are in UV, to the previous position */
     d.renderSize.width = (uint32_t)w; d.renderSize.height = (uint32_t)h; d.upscaleSize.width = (uint32_t)uw; d.upscaleSize.height = (uint32_t)uh;
@@ -196,7 +191,7 @@ static int fsr4_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset)
     if (r != FFX_API_RETURN_OK) { fsr4_off("an FSR 4 frame failed", r); return 0; }
     fsr_barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
-    if (A4.runs++ == 0) printf("nvn_vk_fsr4: first FSR 4 frame, %dx%d to %dx%d, jitter %.3f, %.3f px, near %.3f, far %.1f\n", w, h, uw, uh, (double)d.jitterOffset.x, (double)d.jitterOffset.y, (double)d.cameraNear, (double)d.cameraFar);
+    if (A4.runs++ == 0) {}
     return 1;
 }
 static void fsr4_present(void) {                   /* fsr_present: replaced contexts whose frames are done; the one in use when FSR 4 was turned off */
@@ -214,7 +209,6 @@ static void fsr4_shutdown(void) {                  /* fsr_shutdown: the GPU is i
 static void **fsr4_device_exts(const VkExtensionProperties *dext, uint32_t ndext, void **tail) { (void)dext; (void)ndext; return tail; }
 static int fsr4_run(VTex *vc, VTex *vd, int w, int h, int uw, int uh, int reset) {
     static int said; (void)vc; (void)vd; (void)w; (void)h; (void)uw; (void)uh; (void)reset;
-    if (!said++) printf("nvn_vk_fsr4: FSR 4 is off, FSR 3.1 takes its place: AMD ships FSR 4 for Windows only\n");
     return 0;
 }
 static void fsr4_present(void) {}

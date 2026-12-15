@@ -147,7 +147,7 @@ static void oe_GetPerformanceConfiguration(Ctx *c) { RET(0x00020003u); }
  * (the Bayonetta Origins prologue), which runs program 0 again at its end. nn::oe::ExecuteProgram(index, param, size)
  * ends this program on the console and starts the other one, which gets param from TryPopLaunchParameter. Here it
  * writes the switch file (<userdata>/program_switch.bin, or HL_PROGRAM_SWITCH) and ends the process with exit code
- * PROGRAM_SWITCH_EXIT; the launcher then starts program <index> (launcher/src/game_host.cpp). The file: "HLPS", the
+ * PROGRAM_SWITCH_EXIT; whoever started the game then starts program <index>. The file: "HLPS", the
  * program index (u32), the size (u32), the parameter. The program started reads it once and deletes it. */
 #define PROGRAM_SWITCH_EXIT 86
 #define PROGRAM_SWITCH_MAX 0x10000
@@ -172,8 +172,7 @@ void program_switch_take(void) {
     if (fread(h, 1, 12, f) == 12 && !memcmp(h, "HLPS", 4) && (memcpy(&index, h + 4, 4), memcpy(&size, h + 8, 4), index == want)
         && size <= PROGRAM_SWITCH_MAX && fread(g_launch, 1, size, f) == size) {
         g_launch_size = (int)size;
-        printf("program switch: started as program %u with a %u-byte launch parameter\n", index, size);
-    } else printf("program switch: %s is not for this program (%u), ignored\n", p, want);
+    }
     fclose(f);
     remove(p);
 }
@@ -260,8 +259,6 @@ static void musl_init_dso(Ctx *c) {
     g_tls_off = (16 + align - 1) & ~(align - 1);
     if (!align || align & (align - 1) || c->x[3] < c->x[2] || c->x[7] < c->x[3] || g_tls_off + g_tls_size > 0x1d8)
         guest_trap("__nnmusl_init_dso: unexpected TLS layout", c->x[2]);   /* below the thread block's errno / ThreadType */
-    printf("nnmusl: main's TLS block: %llu bytes (%llu initialised) at thread pointer + %llu (main thread block %llx)\n", (unsigned long long)g_tls_size,
-           (unsigned long long)g_tls_image_size, (unsigned long long)g_tls_off, (unsigned long long)c->tpidr);
     tls_init_block(c->tpidr);
     RET(1);
 }

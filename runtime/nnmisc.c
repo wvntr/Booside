@@ -185,7 +185,7 @@ static LARGE_INTEGER g_start;
 static uint8_t g_oe_event[0x40];
 static uint32_t g_oe_queue[16];
 static int g_oe_count, g_oe_event_ready, g_oe_focus_state = 1, g_oe_focus_mode = 0, g_oe_was_foreground;
-static int g_oe_opmode_notify, g_oe_perfmode_notify, g_oe_focus_pending, g_oe_focus_recheck;
+static int g_oe_focus_pending, g_oe_focus_recheck;
 static HWND g_oe_window;
 static CRITICAL_SECTION g_oe_lock;
 static void oe_event_setup(void) {
@@ -238,12 +238,11 @@ static void oe_track_focus(void) {
  *   UnlockExit after an exit request          -> terminated
  * Here the exit request is the user closing the game window (display.c WM_CLOSE calls oe_exit_request). */
 #define OE_MSG_EXIT_REQUEST 4u
-static int g_oe_exit_locked, g_oe_exit_requested;
+static int g_oe_exit_locked;
 int oe_exit_request(void) {                              /* display.c, window thread. Returns 1 when the game keeps running until it leaves its section */
     int locked;
     EnterCriticalSection(&g_oe_lock);
     locked = g_oe_exit_locked;
-    if (locked) g_oe_exit_requested = 1;
     LeaveCriticalSection(&g_oe_lock);
     if (!locked) return 0;
     trace_printf("     nn::oe: exit requested inside an exit-request handling section: MessageExitRequest posted\n");
@@ -266,7 +265,7 @@ static void oe_TryPopNotificationMessage(Ctx *c) {       /* (uint32_t *out) -> b
 }
 static void oe_GetCurrentFocusState(Ctx *c) { oe_track_focus(); RET(g_oe_focus_state); }
 static void oe_SetFocusHandlingMode(Ctx *c) { g_oe_focus_mode = (int)(uint32_t)A0; g_oe_focus_recheck = 1; oe_track_focus(); }               /* 0 SuspendHomeSleep, 1 NoSuspend, 2 SuspendHomeSleepNotify, 3 AlwaysSuspend */
-static void oe_SetOperationModeChangedNotificationEnabled(Ctx *c) { g_oe_opmode_notify = (int)(A0 & 1); }
+static void oe_SetOperationModeChangedNotificationEnabled(Ctx *c) { }
 
 /* ---------------------------------------------------------------- nn::settings */
 #include "language_pick.h"      /* g_language_codes, language_pick */
@@ -297,11 +296,10 @@ static uint64_t desired_language(void) {
     char name[LOCALE_NAME_MAX_LENGTH * 3] = "", pick[16];
     const char *env = getenv("HL_LANGUAGE");
     const char *cfg = gfx_options()->language;
-    const char *src = "system";
     wchar_t wname[LOCALE_NAME_MAX_LENGTH] = L"";
     ULONG count = 0, size = 0;
-    if (env && env[0] && _stricmp(env, "auto")) { snprintf(name, sizeof name, "%s", env); src = "HL_LANGUAGE"; }
-    else if (!(env && env[0]) && cfg && cfg[0]) { snprintf(name, sizeof name, "%s", cfg); src = "graphics.ini"; }
+    if (env && env[0] && _stricmp(env, "auto")) { snprintf(name, sizeof name, "%s", env); }
+    else if (!(env && env[0]) && cfg && cfg[0]) { snprintf(name, sizeof name, "%s", cfg); }
     else {
         /* the display language of the user interface, not the regional format */
         wchar_t list[512];
@@ -313,7 +311,6 @@ static uint64_t desired_language(void) {
     language_pick(name, pick);
     uint64_t v = 0;
     memcpy(&v, pick, strlen(pick));
-    printf("nn::oe::GetDesiredLanguage: %s \"%s\" -> \"%s\"\n", src, name, pick);
     cached = v;
     return v;
 }
@@ -333,8 +330,6 @@ static void err_dialog(unsigned category, unsigned number) {
 static void err_ShowErrorResult(Ctx *c) {                 /* (Result): the console shows the error applet */
     uint32_t r = (uint32_t)A0;
     err_dialog(2000 + (r & 0x1ff), (r >> 9) & 0x1fff);
-    printf("nn::err::ShowError: result 0x%x (module %u, description %u), caller 0x%llx\n", r, r & 0x1ff, (r >> 9) & 0x1fff,
-           (unsigned long long)c->x[30] - 4);
     trace_printf("     nn::err::ShowError result 0x%x (module %u, description %u)\n", r, r & 0x1ff, (r >> 9) & 0x1fff);
 }
 
@@ -475,11 +470,11 @@ void register_misc_imports(void) {
     register_imports(replace_imports, (int)(sizeof replace_imports / sizeof replace_imports[0]));
     int n = (int)(sizeof fill_imports / sizeof fill_imports[0]), added = 0;
     for (int i = 0; i < n; i++) {
-        if (!import_data(fill_imports[i].name)) { printf("nnmisc: \"%s\" is not an import of the game (typo?)\n", fill_imports[i].name); continue; }
+        if (!import_data(fill_imports[i].name)) { continue; }
         if (!import_lookup(fill_imports[i].name)) { register_imports(&fill_imports[i], 1); added++; }
     }
     for (int i = 0; i < (int)(sizeof replace_imports / sizeof replace_imports[0]); i++)
-        if (!import_data(replace_imports[i].name)) printf("nnmisc: \"%s\" is not an import of the game (typo?)\n", replace_imports[i].name);
+        if (!import_data(replace_imports[i].name)) {}
     trace_printf("nnmisc: %d of %d functions installed (the rest are provided elsewhere or not imported)\n", added, n);
     dump_unregistered();
     (void)ret1;

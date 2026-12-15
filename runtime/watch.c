@@ -120,11 +120,10 @@ void watch_find_and_arm(const float *pat, int n, int at, int which) {
         uint64_t end = (uint64_t)(uintptr_t)mi.BaseAddress + mi.RegionSize;
         if (mi.State == MEM_COMMIT && (mi.Protect & (PAGE_READWRITE | PAGE_READONLY | PAGE_EXECUTE_READWRITE)) && !(mi.Protect & PAGE_GUARD))
             for (uint64_t p = a; p + 4 * (uint64_t)n <= end && p + 4 * (uint64_t)n <= hi; p += 4)
-                if (!memcmp((void *)(uintptr_t)p, pat, 4 * (size_t)n)) { if (found < 40) printf("watch: pattern found at %llx (heap + %llx)\n", (unsigned long long)p, (unsigned long long)(p - g_heap_lo)); if (found == which) first = p; else if (found > which && found < which + 4 && at >= 0) g_more[found - which - 1] = p + 4 * (uint64_t)at; found++; }
+                if (!memcmp((void *)(uintptr_t)p, pat, 4 * (size_t)n)) { if (found == which) first = p; else if (found > which && found < which + 4 && at >= 0) g_more[found - which - 1] = p + 4 * (uint64_t)at; found++; }
         a = end;
     }
     }
-    printf("watch: pattern of %d floats: %d places\n", n, found);
     if (!first) return;
     g_addr = first + 4 * (uint64_t)at; g_len = 4; g_rw = 3;
     arm_all("reads and writes, pattern match");
@@ -152,7 +151,6 @@ static void arm_all(const char *what) {
     DWORD me = GetCurrentThreadId(), pid = GetCurrentProcessId();
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     THREADENTRY32 te = {sizeof te};
-    int n = 0;
     for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
         if (te.th32OwnerProcessID != pid) continue;
         HANDLE th = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
@@ -165,8 +163,6 @@ static void arm_all(const char *what) {
             SuspendThread(th); apply(th); ResumeThread(th);
         }
         CloseHandle(th);
-        n++;
     }
     CloseHandle(snap);
-    printf("watch: armed on [%llx] (%s), %d bytes, %d threads\n", (unsigned long long)g_addr, what, g_len, n);
 }

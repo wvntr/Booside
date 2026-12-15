@@ -3,7 +3,7 @@
 // register, a float register) and a store of the result to the same field ([Xn + off]), in straight-line code (a
 // conditional branch between them is allowed) with Xn unchanged. The census (DUMP2NATIVE_FPS_CENSUS=1 at lift time, then a
 // run with HL_FPS_CENSUS=<file>, at 60 and at above 60) records what each visit adds: a site that adds as much per
-// visit at 120 as at 60 is frame-locked; one that adds half as much takes the frame's time already. Many sites are
+// visit at 120 as at 60 is frame-locked. One that adds half as much takes the frame's time already. Many sites are
 // not timers (loop counters in memory, reference counts): the frame-locked ones are read one by one.
 #pragma once
 #include "lifter.h"
@@ -32,14 +32,14 @@ struct Site {
     uint32_t src;   // the register stored (the op's result, or a CSEL's that takes it)
 };
 
-// a load or store of a general (fp = false) or SIMD&FP register with a base register and an immediate offset;
+// a load or store of a general (fp = false) or SIMD&FP register with a base register and an immediate offset,
 // pre/post-index forms are not taken (they write the base)
 struct LdSt { bool load, fp; uint32_t size, rt, rn; int64_t off; };
 std::optional<LdSt> ldst(uint32_t w);
 std::optional<std::tuple<uint32_t, uint32_t, int32_t>> addsub_imm(uint32_t w);       // (rd, rn, +imm / -imm)
-std::optional<std::tuple<uint32_t, uint32_t, uint32_t, bool>> addsub_reg(uint32_t w); // (rd, rn, rm, sub)
-std::optional<std::tuple<uint32_t, uint32_t, uint32_t, bool>> faddsub(uint32_t w);    // (rd, rn, rm, sub)
-std::optional<std::tuple<uint32_t, uint32_t, uint32_t>> csel(uint32_t w);             // (rd, rn, rm)
+std::optional<std::tuple<uint32_t, uint32_t, uint32_t, bool>> addsub_reg(uint32_t w);
+std::optional<std::tuple<uint32_t, uint32_t, uint32_t, bool>> faddsub(uint32_t w);
+std::optional<std::tuple<uint32_t, uint32_t, uint32_t>> csel(uint32_t w);
 bool is_flow(uint32_t w);
 bool writes_gpr(uint32_t w, uint32_t r);
 std::optional<int64_t> cond_target(uint32_t w, int64_t pc);
@@ -48,10 +48,10 @@ std::optional<int64_t> cond_target(uint32_t w, int64_t pc);
 std::vector<Site> sites(const Image& im, int64_t entry, int64_t end);
 
 // DUMP2NATIVE_FPS_CENSUS=1 at lift time: every site's store reports its site, field and the value stored first
-// (lm3/runtime/game_shim_eh.c fps_census; a test build: the normal lift writes the files back)
+// (lm3/runtime/game_shim_eh.c fps_census, a test build: the normal lift writes the files back)
 bool census_on();
 
-// the op statement of a listed site with its +/-1 made the frames due; throws Error when the lifted text is not one of the forms
+// the op statement of a listed site with its +/-1 made the frames due. Throws Error when the lifted text is not one of the forms
 std::string patch_op(const Site& s, const std::string& stmt);
 
-} // namespace hl::lifter::fps
+}

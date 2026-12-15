@@ -164,8 +164,6 @@ static void locale_use_facet(Ctx *c) {                  /* const facet *locale::
     uint64_t id = A1;
     if (id == P64(g_id_ctype)) { RET(g_ctype); return; }
     if (id == P64(g_id_numpunct)) { RET(g_numpunct); return; }
-    printf("\nC++ RUNTIME: std::locale::use_facet for an id at 0x%llx that is neither ctype<char> nor numpunct<char> (std::bad_cast); guest caller 0x%llx\n",
-           (unsigned long long)id, (unsigned long long)c->x[30] - 4);
     cxxrt_throw_report(c, "throw by std::locale::use_facet", 0, 0);
 }
 
@@ -189,7 +187,7 @@ uint64_t sdk_symbol(const char *name);                    /* sdklift_rt.c */
 static uint64_t g_vt_ostream[10], g_vt_istream[10], g_ti_ostream[2], g_ti_istream[2];
 static void call_handler(Ctx *c, const char *name) {
     ImportFn f = import_lookup(name);
-    if (!f) { printf("nncxxlib: no handler for %s\n", name); guest_trap("missing C++ library handler", c->x[30] - 4); }
+    if (!f) { guest_trap("missing C++ library handler", c->x[30] - 4); }
     f(c);
 }
 static void ios_base_destroy(Ctx *c, uint64_t ios) {

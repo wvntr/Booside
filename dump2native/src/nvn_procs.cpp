@@ -19,7 +19,7 @@ Rel Rel::read(const Bytes& d) {
         if (info == 0x403) {
             auto [it, fresh] = r.map.insert_or_assign(off, add);
             (void)it;
-            if (fresh) r.order.push_back(off); // insert returns the old value when there was one: only a first insertion is ordered
+            if (fresh) r.order.push_back(off);
         }
     }
     return r;
@@ -222,4 +222,4 @@ std::map<std::string, int64_t> gpu_model(const Bytes& d) {
     return m;
 }
 
-} // namespace hl::nvn
+}

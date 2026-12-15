@@ -180,7 +180,7 @@ EhInfo parse_main_eh(const Image& im, const Log& log) {
 
 namespace {
 
-// Env of the full lift: every call is a lifted function (or a host override); targets are remembered.
+// Env of the full lift: every call is a lifted function (or a host override). Targets are remembered.
 struct FullEnv : CallEnv {
     int64_t base, text_end;
     std::vector<int64_t> wanted;
@@ -244,7 +244,7 @@ struct Cx {
 struct FnOut {
     std::string text;
     size_t n = 0, bad = 0;
-    std::vector<std::pair<int64_t, int64_t>> resume; // (pad, entry)
+    std::vector<std::pair<int64_t, int64_t>> resume;
     std::tuple<size_t, size_t, bool> jt{0, 0, false};
 };
 
@@ -513,7 +513,7 @@ void lift_main(const Image& im, const fs::path& outdir, const Log& log) {
     for (int64_t c : catchers) us.insert(c);
     for (int64_t a : us) f += format("void u_{}(Ctx *c, uint64_t rp);\n", hx(a));
     if (!im.fps_counters.empty()) {
-        // lm3/runtime/game_shim_eh.c; without counters (a stand-in) funcs.h has none of them
+        // lm3/runtime/game_shim_eh.c. Without counters (a stand-in) funcs.h has none of them
         f += "uint32_t fps_ci(Ctx *c, uint64_t key, uint64_t field, uint32_t wb, int k, int sign);\n";
         f += "int fps_cf(Ctx *c, uint64_t key, uint64_t field, float w, int sign);\n";
         f += "float fps_fs(Ctx *c, uint64_t key, uint64_t field);\n";
@@ -521,7 +521,7 @@ void lift_main(const Image& im, const fs::path& outdir, const Log& log) {
     if (fps::census_on()) {
         // the census build: every counter site reports its store (lm3/runtime/game_shim_eh.c), and the list of the sites
         f += "void fps_census(Ctx *c, uint64_t site, uint64_t field, uint64_t v, int code);\n";
-        std::string t = "# store function load op kind field (lifter/fps.rs; DUMP2NATIVE_FPS_CENSUS=1)\n";
+        std::string t = "# store function load op kind field (fps.cpp; DUMP2NATIVE_FPS_CENSUS=1)\n";
         auto signed_ = [](int64_t v) { return (v >= 0 ? "+" : "") + std::to_string(v); };
         for (int64_t a : all_funcs) {
             if (a >= im.orig_text_end()) continue;
@@ -573,4 +573,4 @@ void lift_main(const Image& im, const fs::path& outdir, const Log& log) {
     log(format("resume entries: {} landing pads ({} pads of the tables are in no lifted function), {} functions through nro_catch_call", first.size(), missing, catchers.size()));
 }
 
-} // namespace hl::lifter::eh
+}

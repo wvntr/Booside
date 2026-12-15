@@ -82,7 +82,6 @@ static void os_SetMemoryHeapSize(Ctx *c) {
         }
     }
     ReleaseSRWLockExclusive(&g_heap_lock);
-    printf("nn::os::SetMemoryHeapSize(0x%llx): %s, heap at %p\n", (unsigned long long)size, r ? "FAILED" : "ok", (void *)g_heap);
     RET(r);
 }
 
@@ -96,7 +95,6 @@ static void os_AllocateMemoryBlock(Ctx *c) {             /* (uintptr_t *out, siz
     }
     ReleaseSRWLockExclusive(&g_heap_lock);
     if (!r) wr64(out, addr);
-    printf("nn::os::AllocateMemoryBlock(0x%llx): %s at 0x%llx\n", (unsigned long long)size, r ? "FAILED" : "ok", (unsigned long long)addr);
     RET(r);
 }
 
@@ -416,7 +414,7 @@ static const ImportDef r2_imports[] = {
 void acc_ListOpenUsers(Ctx *c);                          /* nnfs.c: the host account model */
 void sdk_host_override(const char *name, ImportFn fn);   /* sdklift_rt.c */
 void register_r2_imports(void) {
-    if (getenv("RECOMPS_SA_SELFTEST")) { sa_selftest(); fflush(stdout); }
+    if (getenv("RECOMPS_SA_SELFTEST")) { sa_selftest(); }
     register_imports(r2_imports, (int)(sizeof r2_imports / sizeof r2_imports[0]));
     /* cut in sdklift_roots.txt: lifted friends::detail::GetCurrentUser asks the account library for the open users */
     sdk_host_override("_ZN2nn7account13ListOpenUsersEPiPNS0_3UidEi", acc_ListOpenUsers);

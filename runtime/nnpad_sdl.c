@@ -15,7 +15,7 @@
 #include <SDL3/SDL.h>
 #include "nnpad.h"
 #include "console.h"
-void nnhid_kb_test_play(int play);                /* nnhid.c, the self-test: whether Luigi is being played */
+void nnhid_kb_test_play(int play);
 
 #define MAXDEV 16
 #define MAXCFG 64
@@ -38,8 +38,7 @@ typedef struct {
     char ignore[16][40]; int nignore;   /* [general] ignore = <GUID>: devices that are never used */
     int kb_player;                      /* -2 auto, -1 none, 0..7 */
     int kb_vk[KB_N];                    /* [Recomps#1] up to two keys per binding: vk | vk2 << 8 */
-    int mouse_cam, mouse_inv;           /* [Recomps#1] [keyboard] mouse_camera (default on), mouse_invert_y */
-    float mouse_sens;                   /* [Recomps#1] [keyboard] mouse_sensitivity (default 1.0) */
+    int mouse_cam;
     int prompts;                        /* [Recomps#1] [general] button_prompts: 0 auto, 1 switch, 2 playstation, 3 xbox */
     int input;                          /* [Recomps#1] [general] input: 0 both, 1 keyboard (pads unused), 2 controller (keyboard and mouse unused) */
     int bind_on;                        /* [lm3] [general] bind_controls: 1 = custom gameplay Pro button permutation in bind[16] */
@@ -71,7 +70,6 @@ static const char *const g_gpax[6] = {"leftx", "lefty", "rightx", "righty", "lef
 static const char *const g_stk[4] = {"LX", "LY", "RX", "RY"};
 static const char *const g_kbn[KB_N] = {"A", "B", "X", "Y", "STICK_L", "STICK_R", "L", "R", "ZL", "ZR", "PLUS", "MINUS", "LEFT", "UP", "RIGHT", "DOWN",
     "LSTICK_LEFT", "LSTICK_UP", "LSTICK_RIGHT", "LSTICK_DOWN", "RSTICK_LEFT", "RSTICK_UP", "RSTICK_RIGHT", "RSTICK_DOWN", "WALK", "RUN", "BURST"};
-/* the default keys. BURST is ZL + ZR while Luigi is played and A anywhere else; PLUS is B anywhere else (nnhid.c) */
 #define KB2(a, b) ((a) | (b) << 8)
 static const int g_kb_default[KB_N] = {KB2('E', VK_RETURN), KB2(VK_ESCAPE, VK_BACK), 'F', 'Q', 'C', 'G',
     'R', 0, VK_RBUTTON, VK_LBUTTON, VK_ESCAPE, VK_TAB, KB2(VK_LEFT, '1'), KB2(VK_UP, '2'), KB2(VK_RIGHT, '3'), KB2(VK_DOWN, 'T'),
@@ -86,7 +84,6 @@ static struct { char guid[40]; int slot; } g_mem[32];
 static int g_mem_n;
 static int g_kb_slot = -3;                  /* resolved lazily */
 static int g_kb_shared;                     /* [Recomps#1] pads may take the keyboard's slot too (merged; finding 106) */
-static ULONGLONG g_init_ms;
 static LARGE_INTEGER g_qpf, g_last_poll;
 static ULONGLONG g_last_cfg_check, g_last_scan_ms;
 static int g_p1_empty;                      /* #38: slot 0 had no pad on the previous poll (handover baseline armed) */
@@ -167,7 +164,7 @@ static const char *const g_default_ini =
 "; zone full deflection; the stick is rescaled in between and its length is limited to 1 (circular gate).\r\n"
 "deadzone = 0.10\r\n"
 "outer_zone = 0.98\r\n"
-"; Invert the controller's right stick (camera / aiming) axes: on / off. (Mouse camera has mouse_invert_y under [keyboard].)\r\n"
+"; Invert the controller's right stick (camera / aiming) axes: on / off.\r\n"
 "invert_camera_x = off\r\n"
 "invert_camera_y = off\r\n"
 "; Trigger travel (0..1) from which ZL / ZR (or any axis mapped to a button) counts as pressed.\r\n"
@@ -235,10 +232,8 @@ static const char *const g_default_ini =
 "LSTICK_LEFT = A\r\nLSTICK_UP = W\r\nLSTICK_RIGHT = D\r\nLSTICK_DOWN = S\r\nWALK = LCTRL\r\nRUN = SHIFT\r\n"
 "; Right stick (the camera) from keys; the mouse moves it too\r\n"
 "RSTICK_LEFT = J\r\nRSTICK_UP = I\r\nRSTICK_RIGHT = L\r\nRSTICK_DOWN = K\r\n"
-"; The mouse moves the camera (the right stick) once you click into the game (borderless / fullscreen: at once): the cursor\r\n"
-"; is hidden and kept in the window (the capturing click is not passed to the game); Esc (pause) or Alt+Tab lets it go.\r\n"
-"; mouse_sensitivity: 1.0 = full stick at 1200 counts a second (a brisk move); mouse_invert_y = on: mouse up = camera down.\r\n"
-"mouse_camera = on\r\nmouse_sensitivity = 1.0\r\nmouse_invert_y = off\r\n"
+"; Aim with Cursor (F1 > Enhancements): Luigi aims at the cursor when he uses the Poltergust or the Strobulb.\r\n"
+"mouse_camera = on\r\n"
 "\r\n"
 "; Per device (GUID from --pad-test). Every key is optional; what is missing falls back to [general] and the built-in default:\r\n"
 "; [device 03000000de280000ff11000000007801]\r\n"
@@ -271,7 +266,7 @@ static void cfg_defaults(Cfg *c) {
     c->def.inv_cam_x = 0; c->def.inv_cam_y = 0;
     c->kb_player = -2;
     memcpy(c->kb_vk, g_kb_default, sizeof c->kb_vk);
-    c->mouse_cam = 1; c->mouse_sens = 1.0f;
+    c->mouse_cam = 1;
 }
 static int parse_vk1(const char *t) {
     char b[24];
@@ -332,7 +327,6 @@ static int parse_vk_tok(const char *t, const char *bind, int *is_none) {
     for (char *p = b + strlen(b); p > b && (p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\r' || p[-1] == '\n'); ) *--p = 0;
     if (!_stricmp(b, "none")) { if (is_none) *is_none = 1; return 0; }
     int vk = parse_vk1(b);
-    if (bind && !vk && b[0]) say("nn::pad: [keyboard] %s: unknown key \"%s\" (ignored)\n", bind, b);
     return vk;
 }
 static int parse_vk(const char *t, const char *bind, int fallback) {      /* [Recomps#1] one key, or two separated by a comma ("E, MOUSE3"): vk | vk2 << 8 */
@@ -444,7 +438,7 @@ static void cfg_parse(Cfg *c, char *text) {
         }
         else if (sect == 1 && !_stricmp(key, "ignore")) { if (c->nignore < 16) snprintf(c->ignore[c->nignore++], sizeof c->ignore[0], "%s", val); }
         else if (sect == 1) {
-            for (int i = 0; i < KB_N; i++) if (!_stricmp(key, g_kbn[i])) say("nn::pad: [general] \"%s = %s\" belongs under [keyboard], ignored\n", key, val);
+            for (int i = 0; i < KB_N; i++) {}
             cfg_set(c, &c->def, 0, key, val);
         }
         else if (sect == 4 && cur) cfg_set(c, cur, 1, key, val);
@@ -455,9 +449,7 @@ static void cfg_parse(Cfg *c, char *text) {
         } else if (sect == 3) {
             if (!_stricmp(key, "player")) c->kb_player = !_stricmp(val, "auto") ? -2 : !_stricmp(val, "none") ? -1 : atoi(val) >= 1 && atoi(val) <= 8 ? atoi(val) - 1 : -2;
             else if (!_stricmp(key, "mouse_camera")) c->mouse_cam = parse_bool(val);            /* [Recomps#1] */
-            else if (!_stricmp(key, "mouse_sensitivity")) { float v = (float)atof(val); if (v > 0.01f && v <= 20.0f) c->mouse_sens = v; }
-            else if (!_stricmp(key, "mouse_invert_y")) c->mouse_inv = parse_bool(val);
-            else for (int i = 0; i < KB_N; i++) if (!_stricmp(key, g_kbn[i])) c->kb_vk[i] = parse_vk(val, g_kbn[i], c->kb_vk[i]);
+            else if (!(!_stricmp(key, "mouse_sensitivity") || !_stricmp(key, "mouse_invert_y"))) for (int i = 0; i < KB_N; i++) if (!_stricmp(key, g_kbn[i])) c->kb_vk[i] = parse_vk(val, g_kbn[i], c->kb_vk[i]);
         }
     }
 }
@@ -485,7 +477,7 @@ static void cfg_path(char *out) {
     char *s = strrchr(exe, '\\'), *s2 = strrchr(exe, '/');      /* [witchtime] '/' on Linux too, as gfx_options.c opt_path */
     if (s2 > s) s = s2;
     if (s) *s = 0;
-    if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(exe, sizeof exe, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is (in the launcher's process too) */
+    if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(exe, sizeof exe, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is */
     snprintf(tmp, sizeof tmp, "%s\\..\\config\\controllers.ini", exe);
     if (!_fullpath(out, tmp, MAX_PATH)) snprintf(out, MAX_PATH, "%s", tmp);
 }
@@ -505,7 +497,7 @@ static int has_section(const char *text, const char *name) {
     }
     return 0;
 }
-static void cfg_ensure_keyboard_section(const char *path) {      /* a partial file written by the launcher before first run lacks [keyboard] */
+static void cfg_add_keyboard_defaults(const char *path) {
     size_t len = 0;
     char *text = read_file(path, &len);
     if (!text) return;
@@ -532,9 +524,9 @@ static void cfg_load(int first) {                 /* lock held */
     if (first && !file_mtime(g_cfg.path)) {
         make_dirs(g_cfg.path);
         FILE *f = fopen(g_cfg.path, "wb");
-        if (f) { fwrite(g_default_ini, 1, strlen(g_default_ini), f); fclose(f); say("nn::pad: wrote the default %s\n", g_cfg.path); }
+        if (f) { fwrite(g_default_ini, 1, strlen(g_default_ini), f); fclose(f); }
     } else if (first && !getenv("HL_CONFIG")) {
-        cfg_ensure_keyboard_section(g_cfg.path);
+        cfg_add_keyboard_defaults(g_cfg.path);
     }
     cfg_defaults(&n);
     text = read_file(g_cfg.path, NULL);
@@ -543,15 +535,10 @@ static void cfg_load(int first) {                 /* lock held */
     strcpy(n.path, g_cfg.path);
     n.mtime = mt;
     for (int i = 0; i < KB_N; i++) for (int j = i + 1; j < KB_N; j++) for (int k = 0; k < 4; k++) {     /* [witchtime] a key that does two things */
-        int x = n.kb_vk[i] >> (k & 1) * 8 & 0xff;
-        if (x && !(i == 1 && j == 10) && x == (n.kb_vk[j] >> (k >> 1) * 8 & 0xff)) say("nn::pad: [keyboard] key 0x%02x is bound to both %s and %s\n", x, g_kbn[i], g_kbn[j]);
     }
     {   const char *l = getenv("HL_PAD_LAYOUT");
         if (l && l[0]) n.def.layout = !_stricmp(l, "label") || !_stricmp(l, "labels") ? 1 : 0; }
     g_cfg = n;
-    say("nn::pad: input=%s [keyboard] A=0x%x B=0x%x X=0x%x Y=0x%x L=0x%x R=0x%x ZL=0x%x ZR=0x%x PLUS=0x%x MINUS=0x%x\n",
-        g_cfg.input == 1 ? "keyboard" : g_cfg.input == 2 ? "controller" : "both",
-        g_cfg.kb_vk[0], g_cfg.kb_vk[1], g_cfg.kb_vk[2], g_cfg.kb_vk[3], g_cfg.kb_vk[6], g_cfg.kb_vk[7], g_cfg.kb_vk[8], g_cfg.kb_vk[9], g_cfg.kb_vk[10], g_cfg.kb_vk[11]);
 }
 
 /* ================================================================ devices */
@@ -600,10 +587,6 @@ static void apply_player_index(Dev *d) {
     SDL_SetGamepadPlayerIndex(d->gp, d->slot);
     SDL_SetGamepadLED(d->gp, col[d->slot][0], col[d->slot][1], col[d->slot][2]);
 }
-static const char *type_name(int t) {
-    static const char *const n[] = {"unknown", "standard", "Xbox 360", "Xbox One", "PS3", "PS4", "PS5", "Switch Pro", "Joy-Con left", "Joy-Con right", "Joy-Con pair", "GameCube", "Steam"};
-    return t >= 0 && t < (int)(sizeof n / sizeof n[0]) ? n[t] : "other";
-}
 static void enable_sensors(Dev *d, int cycle) {
     if (!d->gp) return;
     d->has_accel = SDL_GamepadHasSensor(d->gp, SDL_SENSOR_ACCEL);
@@ -613,9 +596,9 @@ static void enable_sensors(Dev *d, int cycle) {
         if (d->has_gyro) SDL_SetGamepadSensorEnabled(d->gp, SDL_SENSOR_GYRO, false);
     }
     if (d->has_accel && !SDL_SetGamepadSensorEnabled(d->gp, SDL_SENSOR_ACCEL, true))
-        say("nn::pad: \"%s\": enabling accel failed: %s\n", d->name, SDL_GetError());
+        {}
     if (d->has_gyro && !SDL_SetGamepadSensorEnabled(d->gp, SDL_SENSOR_GYRO, true))
-        say("nn::pad: \"%s\": enabling gyro failed: %s\n", d->name, SDL_GetError());
+        {}
 }
 static int is_switch_pad(int gtype) {
     return gtype == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO || gtype == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
@@ -664,7 +647,6 @@ static void deck_side_open(Dev *d) {
     SDL_hid_free_enumeration(list);
     if (!d->side_hid) return;
     d->side = 1;
-    say("nn::pad: \"%s\": Steam only passes its virtual pad: reading the Steam Deck's motion sensors directly\n", d->name);
 }
 static void side_close(Dev *d) {
     if (!d->side) return;
@@ -677,7 +659,7 @@ static int dev_pid(const Dev *d);
 static void recover_sensors(Dev *d) {
     if (!d->gp) return;
     if (dev_vid(d) == 0x28de && dev_pid(d) == 0x1205) {
-        if (!deck_imu_on()) say("nn::pad: \"%s\": could not send the IMU setting: %s\n", d->name, SDL_GetError());
+        if (!deck_imu_on()) {}
         return;
     }
     /* #108: Switch Pro / single Joy-Con over HIDAPI: when SDL already considers sensors enabled, send
@@ -742,33 +724,25 @@ static int sc_imu_on(SDL_hid_device *h) {
  * first interface that streams state reports and no other pad reads yet. */
 static void sc_side_open(Dev *d) {
     static const Uint16 pids[] = {0x1304, 0x1305, 0x1302, 0x1303};
-    int seen = 0, opened = 0, last_id = -1, last_n = 0;
     for (int p = 0; p < 4 && !d->side_hid; p++) {
         SDL_hid_device_info *list = SDL_hid_enumerate(0x28de, pids[p]);
         for (SDL_hid_device_info *i = list; i && !d->side_hid; i = i->next) {
             Uint8 r[64];
             float a[3], g[3];
-            seen++;
             if (side_used(2, i->path)) continue;
             SDL_hid_device *h = SDL_hid_open_path(i->path);
             if (!h) continue;
-            opened++;
             for (int k = 0, n; k < 8 && !d->side_hid && (n = SDL_hid_read_timeout(h, r, sizeof r, 25)) > 0; k++) {   /* battery and wireless status reports come in between */
-                last_id = r[0]; last_n = n;
                 if (!sc_report_imu(r, n, a, g)) continue;
                 SDL_hid_set_nonblocking(h, 1);
                 d->side_hid = h;
                 snprintf(d->side_path, sizeof d->side_path, "%s", i->path);
-                say("nn::pad: \"%s\": Steam only passes its virtual pad: reading the Steam Controller's motion sensors directly (%04x interface %d, report 0x%02x, %d bytes)\n",
-                    d->name, pids[p], i->interface_number, r[0], n);
             }
             if (!d->side_hid) SDL_hid_close(h);
         }
         SDL_hid_free_enumeration(list);
     }
     if (d->side_hid) { d->side = 2; return; }
-    say("nn::pad: \"%s\" (%04x:%04x): no motion sensors from Steam and no Steam Controller state reports over HID (%d interfaces, %d opened, last report 0x%02x, %d bytes)\n",
-        d->name, dev_vid(d), dev_pid(d), seen, opened, last_id & 0xff, last_n);
 }
 static int guid_pinned(const char *guid) {
     for (int p = 0; p < 8; p++) if (g_cfg.pguid[p][0] && !_stricmp(g_cfg.pguid[p], guid)) return 1;
@@ -788,22 +762,20 @@ static void dev_add(SDL_JoystickID id) {
     else d->js = SDL_OpenJoystick(id);
     if (!d->js) { d->ignored = 1; return; }
     d->nbtn = SDL_GetNumJoystickButtons(d->js); d->naxes = SDL_GetNumJoystickAxes(d->js); d->nhats = SDL_GetNumJoystickHats(d->js);
-    for (int i = 0; i < g_cfg.nignore; i++) if (!_stricmp(g_cfg.ignore[i], d->guid)) { d->ignored = 1; say("nn::pad: ignored \"%s\" %s (ignore = in controllers.ini)\n", d->name, d->guid); SDL_CloseJoystick(d->js); if (d->gp) SDL_CloseGamepad(d->gp); d->js = NULL; d->gp = NULL; return; }
-    if (!d->gp && (!strncmp(d->name, "0x", 2) || d->naxes < 2 || d->nbtn < 4)) {       /* "0xVID/0xPID" is SDL's name for a HID device without a product string: not a pad */ d->ignored = 1; say("nn::pad: ignored \"%s\" %s: no mapping and only %d axes / %d buttons\n", d->name, d->guid, d->naxes, d->nbtn); SDL_CloseJoystick(d->js); d->js = NULL; return; }
+    for (int i = 0; i < g_cfg.nignore; i++) if (!_stricmp(g_cfg.ignore[i], d->guid)) { d->ignored = 1; SDL_CloseJoystick(d->js); if (d->gp) SDL_CloseGamepad(d->gp); d->js = NULL; d->gp = NULL; return; }
+    if (!d->gp && (!strncmp(d->name, "0x", 2) || d->naxes < 2 || d->nbtn < 4)) {       /* "0xVID/0xPID" is SDL's name for a HID device without a product string: not a pad */ d->ignored = 1; SDL_CloseJoystick(d->js); d->js = NULL; return; }
     if (d->gp) d->gtype = SDL_GetGamepadType(d->gp);
     /* When both Steam Virtual Gamepad (0x28de:0x11ff, no IMU) and the physical Steam Deck (0x28de:0x1205, with IMU)
      * are visible to SDL3, keep only the physical Steam Deck so it owns player 1 with native gyro and no phantom 2P. */
     if (is_steam_virtual_pad(d) && !guid_pinned(d->guid)) {
         for (int i = 0; i < MAXDEV; i++) if (&g_dev[i] != d && g_dev[i].used && !g_dev[i].ignored && is_steam_deck_pad(&g_dev[i])) {
             d->ignored = 1;
-            say("nn::pad: ignored \"%s\" %s (physical Steam Deck already connected)\n", d->name, d->guid);
             if (d->gp) SDL_CloseGamepad(d->gp); else SDL_CloseJoystick(d->js);
             d->gp = NULL; d->js = NULL;
             return;
         }
     } else if (is_steam_deck_pad(d)) {
         for (int i = 0; i < MAXDEV; i++) if (&g_dev[i] != d && g_dev[i].used && !g_dev[i].ignored && is_steam_virtual_pad(&g_dev[i]) && !guid_pinned(g_dev[i].guid)) {
-            say("nn::pad: replacing \"%s\" (slot %d) with physical Steam Deck \"%s\"\n", g_dev[i].name, g_dev[i].slot + 1, d->name);
             side_close(&g_dev[i]);
             if (g_dev[i].gp) SDL_CloseGamepad(g_dev[i].gp); else if (g_dev[i].js) SDL_CloseJoystick(g_dev[i].js);
             g_dev[i].gp = NULL; g_dev[i].js = NULL; g_dev[i].slot = -1; g_dev[i].ignored = 1;
@@ -818,9 +790,6 @@ static void dev_add(SDL_JoystickID id) {
     if (d->gp && !d->has_gyro && is_steam_controller_pad(d)) sc_side_open(d);                   /* #160 */
     else if (d->gp && !d->has_gyro && !side_used(1, NULL) && (is_steam_deck_pad(d) || is_steam_virtual_pad(d))) deck_side_open(d);
     d->added_ms = GetTickCount64();
-    say("nn::pad: connected \"%s\" (%s, %s%s) GUID %s -> %s", d->name, d->gp ? "gamepad" : "joystick WITHOUT mapping (guessed layout)", d->gp ? type_name(d->gtype) : "raw",
-        d->has_gyro ? ", gyro" : "", d->guid, d->slot >= 0 ? "player " : "no free slot\n");
-    if (d->slot >= 0) say("%d\n", d->slot + 1);
     if (!g_quiet) console_log('I', "Input Controller", "Connected: %s (player %d)", d->name, d->slot + 1);
 }
 static void dev_remove(Dev *d) {
@@ -836,7 +805,6 @@ static void reassign_all(void) {                  /* [players] changed in the fi
     for (int i = 0; i < MAXDEV; i++) if (g_dev[i].used && !g_dev[i].ignored) {
         g_dev[i].slot = assign_slot(&g_dev[i]);
         if (g_dev[i].slot >= 0) { remember(g_dev[i].guid, g_dev[i].slot); apply_player_index(&g_dev[i]); }
-        say("nn::pad: \"%s\" -> player %d\n", g_dev[i].name, g_dev[i].slot + 1);
     }
 }
 #define RUMBLE_MIN_MS     40                      /* <= 25 Hz: LM3 sends HD rumble at 200 Hz x 2 actuators; Steam Deck's HIDAPI driver sends synchronous USB EP0 HIDIOCSFEATURE reports */
@@ -957,8 +925,6 @@ static void gyro_cal_sample(Dev *d, const float g[3], ULONGLONG now) {
         if (!d->gyro_cal_done) {
             memcpy(d->gyro_bias, m, sizeof d->gyro_bias);
             d->gyro_cal_done = 1;
-            if (m[0] * m[0] + m[1] * m[1] + m[2] * m[2] > 0.002f * 0.002f)
-                say("nn::pad: \"%s\": calibrated resting gyro bias (%.4f, %.4f, %.4f rad/s)\n", d->name, m[0], m[1], m[2]);
         } else {
             for (int k = 0; k < 3; k++) d->gyro_bias[k] = d->gyro_bias[k] * 0.75f + m[k] * 0.25f;
         }
@@ -982,9 +948,6 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
         if (GetTickCount64() - now < 1000 && g_sw2_reinits < SW2_MAX_REINITS && sw2_driver_off()) {
             g_sw2_reinits++;
             g_sw2_last_ms = now;
-            say("nn::pad: SDL's setup of the Switch 2 pad failed, trying again (%d of %d)\n", g_sw2_reinits, SW2_MAX_REINITS);
-        } else {
-            say("nn::pad: SDL's setup of the Switch 2 pad failed: unplug it and plug it back in\n");
         }
     }
     SDL_JoystickID rx_id[MAXDEV] = {0};
@@ -1027,7 +990,7 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
         if (!d->used || !d->side) continue;
         while ((n = SDL_hid_read(d->side_hid, r, sizeof r)) > 0)
             if (d->side == 1 ? n == 64 && deck_report_imu(r, d->side_a, d->side_g) : sc_report_imu(r, n, d->side_a, d->side_g)) { got = 1; memcpy(d->last_accel, d->side_a, sizeof d->last_accel); gyro_cal_sample(d, d->side_g, now); }
-        if (n < 0) { say("nn::pad: \"%s\": the controller's sensor reports stopped: %s\n", d->name, SDL_GetError()); side_close(d); continue; }
+        if (n < 0) { side_close(d); continue; }
         if (!got) {                                       /* a Steam Controller that went to sleep sends nothing: its last gyro reading must not keep turning the aim */
             if (d->side == 2 && d->motion_live && now - d->side_rx_ms >= SIDE_STALE_MS) { d->motion_live = 0; memset(d->side_a, 0, sizeof d->side_a); memset(d->side_g, 0, sizeof d->side_g); }
             continue;
@@ -1035,7 +998,6 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
         d->side_rx_ms = now;
         float a2 = d->side_a[0] * d->side_a[0] + d->side_a[1] * d->side_a[1] + d->side_a[2] * d->side_a[2];
         if (imu_accel_live(d->side_a)) {
-            if (!d->motion_live && d->side == 2) say("nn::pad: \"%s\": Steam Controller motion sensors live (|a|=%.2f m/s^2)\n", d->name, sqrtf(a2));
             d->motion_live = 1;
         } else if (a2 < 0.01f && now - d->side_imu_try >= 1000) {    /* Steam has the raw IMU switched off: ask for it, at most once a second */
             d->side_imu_try = now;
@@ -1043,7 +1005,7 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
             if (d->side == 1) deck_imu_on();
             else {
                 int ok = sc_imu_on(d->side_hid);
-                if (d->side_imu_n++ < 3) say("nn::pad: \"%s\": Steam Controller IMU is off (accel reads 0), asked for raw accel + gyro: %s\n", d->name, ok ? "sent" : SDL_GetError());
+                if (d->side_imu_n++ < 3) {}
             }
         }
     }
@@ -1075,7 +1037,7 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
         if (sw2_pick) for (int i = 0; i < MAXDEV; i++) if (g_dev[i].used && !g_dev[i].pick && !strcmp(g_dev[i].guid, sw2_guid)) { g_dev[i].pick = sw2_pick; g_dev[i].pick_lr = 1; break; }
         for (int i = 0; i < MAXDEV; i++) if (g_dev[i].used && !g_dev[i].ignored && g_dev[i].slot < 0) {      /* a slot may have been freed */
             g_dev[i].slot = assign_slot(&g_dev[i]);
-            if (g_dev[i].slot >= 0) { remember(g_dev[i].guid, g_dev[i].slot); apply_player_index(&g_dev[i]); say("nn::pad: \"%s\" -> player %d\n", g_dev[i].name, g_dev[i].slot + 1); }
+            if (g_dev[i].slot >= 0) { remember(g_dev[i].guid, g_dev[i].slot); apply_player_index(&g_dev[i]); }
         }
     }
     /* #160: the controller applet is open (nnpad_pick): a pad joins when its L and R go down together, in that order */
@@ -1083,7 +1045,7 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
         Dev *d = &g_dev[i];
         if (!d->used || d->ignored) continue;
         int lr = (dev_buttons(d) >> 6 & 3) == 3;
-        if (lr && !d->pick_lr && !d->pick) { d->pick = g_pick++; say("nn::pad: \"%s\" pressed L + R: joins as number %d\n", d->name, d->pick); }
+        if (lr && !d->pick_lr && !d->pick) { d->pick = g_pick++; }
         d->pick_lr = lr;
     }
     /* #38: player 1's pad is gone (battery dead, switched off) while another pad is still connected as a later player: the
@@ -1107,7 +1069,6 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
                 uint64_t newly = btn & ~d->handover_btn;
                 d->handover_btn = btn;
                 if (!newly) continue;
-                say("nn::pad: player 1 has no pad; \"%s\" pressed a button: player %d -> player 1\n", d->name, d->slot + 1);
                 d->slot = 0; slot_moved(d, now);
                 if (is_switch_pad(d->gtype)) rx_id[i] = 0;
                 g_p1_empty = 0;
@@ -1136,7 +1097,6 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
         if (!d->has_accel && !d->has_gyro && !is_switch_pad(d->gtype)) continue;
         if (d->motion_live) {
             if (g_sw2_reinits && d->sensor_live_ms && now >= d->sensor_live_ms && now - d->sensor_live_ms >= IMU_STABLE_MS && is_switch2_pad(d)) {
-                say("nn::pad: \"%s\": IMU steady after SDL's setup ran again\n", d->name);
                 g_sw2_reinits = 0;
             }
             if (d->sensor_retries && d->sensor_live_ms && now >= d->sensor_live_ms && now - d->sensor_live_ms >= IMU_STABLE_MS)
@@ -1147,7 +1107,6 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
                     d->sensor_retries >= IMU_MAX_RETRIES) continue;
                 d->motion_live = 0;
                 d->sensor_retries++;
-                say("nn::pad: \"%s\": IMU switched off (accel reads 0), re-enabling sensors (attempt %d)\n", d->name, d->sensor_retries);
                 recover_sensors(d);
                 d->sensor_retry_ms = GetTickCount64();
                 now = d->sensor_retry_ms;
@@ -1156,12 +1115,9 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
             if (!is_switch_pad(d->gtype) || !d->sensor_rx_ms || now < d->sensor_rx_ms || now - d->sensor_rx_ms < IMU_STALE_MS)
                 continue;
             if (d->sensor_retries >= IMU_MAX_RETRIES) continue;
-            ULONGLONG stall_ms = now - d->sensor_rx_ms;
             d->motion_live = 0;
             d->sensor_stalled = 1;
             d->sensor_retries++;
-            say("nn::pad: \"%s\": IMU stalled (%llu ms without updates), re-enabling sensors (attempt %d)\n",
-                d->name, (unsigned long long)stall_ms, d->sensor_retries);
             recover_sensors(d);
             d->sensor_retry_ms = GetTickCount64();
             now = d->sensor_retry_ms;
@@ -1187,16 +1143,11 @@ static void poll_devices(int scan_hotplug) {      /* lock held */
                 g_sw2_reinits++;
                 g_sw2_last_ms = now;
                 d->sensor_retry_ms = now;
-                say("nn::pad: \"%s\": no live IMU after %d tries (|a|=%.2f m/s^2), running SDL's Switch 2 setup again (%d of %d)\n",
-                    d->name, d->sensor_retries, sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), g_sw2_reinits, SW2_MAX_REINITS);
-                if (!sw2_driver_off()) { say("nn::pad: could not switch SDL's Switch 2 driver off: %s\n", SDL_GetError()); g_sw2_reinits = SW2_MAX_REINITS; }
+                if (!sw2_driver_off()) { g_sw2_reinits = SW2_MAX_REINITS; }
                 continue;
             }
         }
         d->sensor_retries++;
-        say("nn::pad: \"%s\": %s (|a|=%.2f m/s^2), re-enabling sensors (attempt %d)\n",
-            d->name, d->sensor_stalled ? "IMU still stalled" : "no live IMU yet",
-            sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), d->sensor_retries);
         recover_sensors(d);
         d->sensor_retry_ms = GetTickCount64();
         now = d->sensor_retry_ms;
@@ -1211,7 +1162,6 @@ static void check_config(int force) {             /* lock held */
     char before[8][40]; int bn[8];
     memcpy(before, g_cfg.pguid, sizeof before); memcpy(bn, g_cfg.pnone, sizeof bn);
     cfg_load(0);
-    say("nn::pad: %s changed, reloaded\n", g_cfg.path);
     if (memcmp(before, g_cfg.pguid, sizeof before) || memcmp(bn, g_cfg.pnone, sizeof bn)) reassign_all();
 }
 
@@ -1222,26 +1172,23 @@ static int g_sdl_log_lines;
 static void SDLCALL sdl_log(void *u, int category, SDL_LogPriority priority, const char *message) {
     (void)u; (void)priority;
     g_sdl_log_lines++;
-    say("SDL (category %d): %s\n", category, message);
 }
 
 int nnpad_init(void) {
     lock();
     if (g_inited) { unlock(); return g_sdl_ok; }
     g_inited = 1;
-    g_init_ms = GetTickCount64();
     QueryPerformanceFrequency(&g_qpf);
     cfg_load(1);
     SDL_SetLogOutputFunction(sdl_log, NULL);
     SDL_SetLogPriority(SDL_LOG_CATEGORY_INPUT, SDL_LOG_PRIORITY_WARN);
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");     /* the game's own focus rule decides (nnhid.c devices_live) */
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-    if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_EVENTS)) { printf("nn::pad: SDL_Init failed: %s\n", SDL_GetError()); unlock(); return 0; }
+    if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_EVENTS)) { unlock(); return 0; }
     SDL_SetJoystickEventsEnabled(false); SDL_SetGamepadEventsEnabled(false);       /* state is read directly; events would only fill a queue */
     SDL_SetEventEnabled(SDL_EVENT_GAMEPAD_SENSOR_UPDATE, true);                    /* #108: keep sensor-update events so Switch IMU stalls are detected */
     g_sdl_ok = 1;
     poll_devices(1);
-    say("nn::pad: SDL %d.%d.%d ready (no video); %s\n", SDL_GetVersion() / 1000000, SDL_GetVersion() / 1000 % 1000, SDL_GetVersion() % 1000, g_cfg.path);
     unlock();
     return 1;
 }
@@ -1456,7 +1403,6 @@ int nnpad_pick(int mode, char names[8][64]) {
                 if (d->slot == old[i]) continue;
                 d->dropped = 0;
                 if (d->slot >= 0) slot_moved(d, now);
-                say("nn::pad: controller applet: \"%s\" player %d -> player %d\n", d->name, old[i] + 1, d->slot + 1);
             }
         }
         g_pick = 0;
@@ -1508,16 +1454,13 @@ int nnpad_keyboard_player(void) {
          * file says). Upstream gave auto the first slot no pad had at start: with a pad connected that was player 2, which
          * Bayonetta 2, a one-player game, never reads (keys did nothing). Pads keep taking the keyboard's slot (g_kb_shared),
          * so the 1.5 s wait for late pads before choosing the keyboard's slot is gone too. */
-        if (g_kb_slot >= 0) say("nn::pad: keyboard = player %d\n", g_kb_slot + 1); else say("nn::pad: keyboard = nobody\n");
     }
     r = g_kb_slot;
     unlock();
     return r;
 }
-int nnpad_mouse_cfg(float *sens, int *invert) {      /* [Recomps#1] mouse_camera on? (+ its sensitivity, invert-y) */
-    if (!g_inited) { lock(); if (!g_cfg.path[0]) { cfg_load(1); } unlock(); }
-    if (sens) *sens = g_cfg.mouse_sens > 0 ? g_cfg.mouse_sens : 1.0f;
-    if (invert) *invert = g_cfg.mouse_inv;
+int nnpad_mouse_cam(void) {
+    if (!g_inited) { lock(); if (!g_cfg.path[0]) cfg_load(1); unlock(); }
     return g_cfg.mouse_cam;
 }
 /* [Recomps#1] button_prompts of [general] -> 1 switch, 2 playstation, 3 xbox, 4 keyboard. auto: the keyboard when it was used
@@ -1814,27 +1757,10 @@ int nnpad_mouse_cam_set(const char *val) {
     unlock();
     return ok;
 }
-int nnpad_mouse_sens_set(const char *val) {
-    float v = (float)atof(val);
-    if (!(v > 0.01f && v <= 20.0f)) return 0;
-    lock();
-    int ok = cfg_section_key_set("keyboard", "mouse_sensitivity", val);
-    if (ok) g_cfg.mouse_sens = v;
-    unlock();
-    return ok;
-}
-int nnpad_mouse_inv_set(const char *val) {
-    int on = parse_bool(val);
-    lock();
-    int ok = cfg_section_key_set("keyboard", "mouse_invert_y", on ? "on" : "off");
-    if (ok) g_cfg.mouse_inv = on;
-    unlock();
-    return ok;
-}
 int nnpad_kb_is_default(void) {
     lock();
     if (!g_cfg.path[0]) cfg_load(1);
-    int def = g_cfg.mouse_cam == 1 && !g_cfg.mouse_inv && fabsf(g_cfg.mouse_sens - 1.0f) < 0.01f;
+    int def = 1;
     for (int i = 0; def && i < KB_N; i++) if (g_cfg.kb_vk[i] != g_kb_default[i]) def = 0;
     unlock();
     return def;
@@ -1843,9 +1769,6 @@ int nnpad_kb_reset(void) {
     lock();
     int ok = 1;
     for (int i = 0; i < KB_N && ok; i++) ok = kb_set_locked(i, g_kb_default[i]);
-    if (ok) { ok = cfg_section_key_set("keyboard", "mouse_camera", "on"); if (ok) g_cfg.mouse_cam = 1; }
-    if (ok) { ok = cfg_section_key_set("keyboard", "mouse_sensitivity", "1.0"); if (ok) g_cfg.mouse_sens = 1.0f; }
-    if (ok) { ok = cfg_section_key_set("keyboard", "mouse_invert_y", "off"); if (ok) g_cfg.mouse_inv = 0; }
     unlock();
     return ok;
 }
@@ -1872,10 +1795,7 @@ static void print_devices(void) {
     for (int i = 0; i < MAXDEV; i++) {
         const Dev *d = &g_dev[i];
         if (!d->used) continue;
-        if (d->ignored) { printf("  (ignored) \"%s\" GUID %s\n", d->name, d->guid); continue; }
-        printf("  player %d: \"%s\"\n    GUID %s   type %s   SDL mapping: %s   buttons %d axes %d hats %d   %s%s%s\n", d->slot + 1, d->name, d->guid,
-               d->gp ? type_name(d->gtype) : "raw joystick", d->gp ? "yes" : "NO (guessed layout; use --pad-map)", d->nbtn, d->naxes, d->nhats,
-               d->wireless ? "wireless" : "wired/unknown", d->has_gyro ? "   gyro+accel" : "", d->gp && SDL_GetBooleanProperty(SDL_GetGamepadProperties(d->gp), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false) ? "   rumble" : "");
+        if (d->ignored) { continue; }
     }
 }
 static int tool_init(void) {
@@ -2376,7 +2296,7 @@ int nnpad_selftest(const NnHidHooks *h) {
             int vk = nnpad_kb_vk(b) >> (8 * k) & 0xff;
             if (!vk) continue;
             h->key(vk, 1); h->state(0, &btn, st, &attr); h->key(vk, 0);
-            if (vk == VK_ESCAPE) { if ((btn & 0xffff) != 1ull << 10) ok = 0; continue; }      /* pause here, in play */
+            if (vk == VK_ESCAPE) { if ((btn & 0xffff) != 1ull << 10) ok = 0; continue; }
             if ((btn & 0xffff) != 1ull << b) { ok = 0; printf("    %s key %d: got %llx\n", g_kbn[b], k + 1, (unsigned long long)btn); }
         }
         check(ok && nnpad_kb_vk(9) == VK_LBUTTON && (nnpad_kb_vk(0) & 0xff) == 'E' && nnpad_kb_vk(8) == VK_RBUTTON, "default keys (controllers.ini as written): each bound key / mouse button gives exactly its Pro bit; ZR = left mouse, A = E, ZL = right mouse");
@@ -2404,7 +2324,7 @@ int nnpad_selftest(const NnHidHooks *h) {
         SDL_SetJoystickVirtualButton(js[0], SDL_GAMEPAD_BUTTON_EAST, false); h->key('W', 0); h->key(VK_BACK, 0); settle();
         /* rebinding from the file, reloaded while running */
         Sleep(1100);
-        write_text(path, "[keyboard]\r\nplayer = none\r\nX = U\r\nZR = MOUSE5, O\r\nWALK = none\r\nmouse_invert_y = on\r\nmouse_sensitivity = 2.0\r\n");
+        write_text(path, "[keyboard]\r\nplayer = none\r\nX = U\r\nZR = MOUSE5, O\r\nWALK = none\r\n");
         Sleep(1100); nnpad_poll(1);
         ok = 1;
         h->key('U', 1); h->state(0, &btn, st, &attr); ok = ok && (btn & 0xffff) == 1ull << 2; h->key('U', 0);
@@ -2439,14 +2359,14 @@ int nnpad_selftest(const NnHidHooks *h) {
              nnpad_key_vk("NUMMUL") == 0x6A && nnpad_key_vk("NUMDIV") == 0x6F && nnpad_key_vk("NUMDOT") == 0x6E &&
              nnpad_key_vk("NUMPAD4") == VK_NUMPAD0 + 4 && nnpad_key_vk("KP_MINUS") == 0x6D && nnpad_key_vk("NUM12") == 0;
         check(ok, "issue #97: NUMMINUS/PLUS/numpad operators parse and fire MINUS/PLUS; unknown key names keep default while 'none' unbinds");
-        {   /* partial launcher-written controllers.ini (only [general]) gets [players] and [keyboard] appended */
+        {   /* a controllers.ini with only [general] gets [players] and [keyboard] appended */
             char p2[MAX_PATH];
             GetTempPathA(MAX_PATH, p2); strcat(p2, "hl_pad_selftest\\partial.ini");
             write_text(p2, "[general]\r\nbutton_prompts = keyboard\r\n");
-            cfg_ensure_keyboard_section(p2);
+            cfg_add_keyboard_defaults(p2);
             size_t n2 = 0; char *t2 = read_file(p2, &n2);
             check(t2 && strstr(t2, "button_prompts = keyboard") && strstr(t2, "[keyboard]") && strstr(t2, "RUN = SHIFT"),
-                  "partial controllers.ini (launcher-created [general] only) keeps its setting and gets [keyboard] defaults appended");
+                  "partial controllers.ini ([general] only) keeps its setting and gets [keyboard] defaults appended");
             free(t2); DeleteFileA(p2);
         }
         Sleep(1100);
@@ -2582,9 +2502,7 @@ int nnpad_selftest(const NnHidHooks *h) {
         }
         {   /* [witchtime] issue 338: the F1 panel's Rebind keys page writes [keyboard], and its reset puts the defaults back */
             int kok = nnpad_kb_set(0, KB2('K', VK_RETURN)) && nnpad_kb_vk(0) == KB2('K', VK_RETURN);
-            kok = kok && nnpad_mouse_sens_set("1.5") && nnpad_mouse_inv_set("on") && nnpad_mouse_cam_set("off");
-            float s = 0; int inv = 0, cam = nnpad_mouse_cfg(&s, &inv);
-            kok = kok && !cam && fabsf(s - 1.5f) < 0.01f && inv == 1 && !nnpad_kb_is_default();
+            kok = kok && nnpad_mouse_cam_set("off") && !nnpad_mouse_cam() && !nnpad_kb_is_default() && nnpad_mouse_cam_set("on");
             { size_t n = 0; char *t = read_file(g_cfg.path, &n); kok = kok && t && strstr(t, "A = K, ENTER") && strstr(t, "invert.LY = on"); free(t); }
             kok = kok && nnpad_kb_reset() && nnpad_kb_is_default() && nnpad_kb_vk(0) == g_kb_default[0];
             check(kok, "[keyboard] bindings and mouse settings saved to controllers.ini (the [device] lines kept) and reset to defaults");

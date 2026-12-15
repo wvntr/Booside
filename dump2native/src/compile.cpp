@@ -185,7 +185,7 @@ namespace {
 fs::path src_of(const Cfg& c, const std::string& name) { return utf8_path(c.gen) / utf8_path(name); }
 fs::path obj_of(const Cfg& c, const std::string& name) { return c.obj / utf8_path(name.substr(0, name.size() - 2) + ".obj"); }
 
-// names whose funcs.h line is gone or changed since the last compile; none when no earlier copy exists
+// names whose funcs.h line is gone or changed since the last compile. None when no earlier copy exists
 std::optional<std::unordered_set<std::string>> removed_prototypes(const Cfg& c) {
     Bytes prev;
     try { prev = read_file(c.obj / "_funcs.h.prev"); } catch (const Error&) { return std::nullopt; }
@@ -339,7 +339,7 @@ One compile_one(const Cfg& c, const std::string& name, const EnvFn& env) {
 }
 
 // the folder the header paths start from: `repo/scripts/..`, the spelling every player's stamps hold (another compiles
-// everything again). scripts/ is not in a release folder, so it is made for the spelling to resolve; in a folder that
+// everything again). scripts/ is not in a release folder, so it is made for the spelling to resolve. In a folder that
 // cannot be written (a mounted AppImage, #184) it is the folder itself
 std::string src_root(const std::string& repo) {
     std::error_code ec;
@@ -389,7 +389,7 @@ void run_step(const std::string& repo, const std::string& clang, Target t, size_
     // [lm3] the game is compiled on the PC that plays it: with FMA3 here, the lifted fmaf (NEON fmla: four a lane) is the
     // instruction instead of a call into game_shim.c's fmaf (11 % of the three game threads in the lobby, lprof
     // 2026-11-12). The same result bit for bit. DUMP2NATIVE_NO_FMA=1: a game library that also runs on a CPU without FMA3.
-    // shortcut: such a library copied to a CPU without FMA3 stops with an illegal instruction; check at start if builds get shared.
+    // shortcut: such a library copied to a CPU without FMA3 stops with an illegal instruction. Check at start if builds get shared.
     if (cpu_has_fma() && !std::getenv("DUMP2NATIVE_NO_FMA")) flags.push_back("-mfma");
     Cfg c;
     c.target = t;
@@ -516,4 +516,4 @@ void run_step(const std::string& repo, const std::string& clang, Target t, size_
     if (!failed.empty()) throw Error(format("{} C file(s) did not compile", failed.size()));
 }
 
-} // namespace hl::compile
+}

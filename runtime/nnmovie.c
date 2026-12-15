@@ -27,13 +27,12 @@ static void virtual_call(Ctx *c) {
         for (int i = 0; i < SLOTS; i++)
             if (name && strcmp(name, g_names[k][i]) == 0 && !g_seen[k][i]) {
                 g_seen[k][i] = 1;
-                printf("movie: %s called (x1=%llx x2=%llx) -> failure\n", name, (unsigned long long)c->x[1], (unsigned long long)c->x[2]);
                 for (int r = 1; r <= 2; r++) {                    /* show arguments that are readable strings (file paths) */
                     MEMORY_BASIC_INFORMATION mi;
                     const char *s = (const char *)(uintptr_t)c->x[r];
                     if (c->x[r] > 0x10000 && VirtualQuery(s, &mi, sizeof mi) && mi.State == MEM_COMMIT &&
                         (const char *)mi.BaseAddress + mi.RegionSize - s >= 64 && s[0] >= 0x20 && s[0] < 0x7f)
-                        printf("movie:   x%d -> \"%.60s\"\n", r, s);
+                        {}
                 }
             }
     RET(STATUS_FAILED);
@@ -48,14 +47,12 @@ static void build(int kind, const char *what, uint64_t *table) {
 
 static void extractor_ctor(Ctx *c) {
     if (!g_extractor_vtable[0]) build(0, "Extractor", g_extractor_vtable);
-    printf("movie: Extractor created (container type %u)\n", (unsigned)c->x[1]);
     wr64(A0, (uint64_t)(uintptr_t)g_extractor_vtable);
     wr64(A0 + 8, 0);
 }
 
 static void decoder_ctor(Ctx *c) {
     if (!g_decoder_vtable[0]) build(1, "Decoder", g_decoder_vtable);
-    printf("movie: Decoder created (type %u)\n", (unsigned)c->x[1]);
     wr64(A0, (uint64_t)(uintptr_t)g_decoder_vtable);
 }
 

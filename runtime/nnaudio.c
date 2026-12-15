@@ -105,7 +105,7 @@ static int g_sdl;
 #endif
 
 static CRITICAL_SECTION g_lock;
-static uint64_t g_audio_out, g_event, g_device_event;
+static uint64_t g_event, g_device_event;
 static int g_rate = 48000, g_channels = 2, g_open, g_started;
 static HWAVEOUT g_wave;
 static HANDLE g_wake;
@@ -245,7 +245,6 @@ static DWORD WINAPI audio_thread(LPVOID arg) {
         uint64_t ev = g_event;
         LONGLONG now = now_ticks();
         int report = 0;
-        unsigned queued = g_tail - g_head;
         if (now >= next_report) {
             next_report += g_freq.QuadPart;
             seconds++;
@@ -259,9 +258,6 @@ static DWORD WINAPI audio_thread(LPVOID arg) {
         LeaveCriticalSection(&g_lock);
         if (n && ev) os_signal_event(ev);
         if (report) {
-            printf("nn::audio: t=%us appended %u released %u polls %u (empty %u) queued %u peak %u, total %llu buffers, %llu s with sound\n",
-                   seconds, acc_appended, acc_released, acc_polls, acc_empty, queued, acc_peak, g_total_appended, g_nonsilent_seconds);
-            fflush(stdout);
             acc_appended = acc_released = acc_peak = acc_polls = acc_empty = 0;
         }
     }
@@ -282,7 +278,6 @@ static void audio_InitializeAudioOutParameter(Ctx *c) {   /* (AudioOutParameter 
 static void audio_OpenDefaultAudioOut(Ctx *c) {       /* (AudioOut *, nn::os::SystemEvent *, const AudioOutParameter &) -> Result */
     unsigned want_rate = rd32(A2), want_channels = rd16(A2 + 4);
     EnterCriticalSection(&g_lock);
-    g_audio_out = A0;
     g_event = A1;
     g_rate = want_rate ? (int)want_rate : 48000;
     g_channels = want_channels == 6 && audio_output_channels() == 6 ? 6 : 2;
@@ -320,7 +315,7 @@ static void audio_OpenDefaultAudioOut(Ctx *c) {       /* (AudioOut *, nn::os::Sy
         MMRESULT r;
 #ifdef _WIN32
         /* [issue 182] Windows waveOutOpen(WAVE_MAPPER) can fail with error 2 (preferred device -1) while the
-         * launcher's SDL audio plays fine: fall back to SDL audio, or take it from the start with HL_AUDIO_SDL=1. */
+         * SDL's audio plays fine: fall back to SDL audio, or take it from the start with HL_AUDIO_SDL=1. */
         g_sdl = 0;
         if (getenv("HL_AUDIO_SDL") || g_channels > 2) {   /* 6 channels: SDL names the 5.1 layout and mixes down for a stereo device */
             r = sdl_waveOutOpen(&g_wave, WAVE_MAPPER, &f, (DWORD_PTR)g_wake, 0, CALLBACK_EVENT);
@@ -407,7 +402,7 @@ static void audio_AppendAudioOutBuffer(Ctx *c) {      /* (AudioOut *, AudioOutBu
         s->frames = frames;
         s->prepared = 0;
         if (g_tone_left > 0) { g_tone_left--; peak = add_tone(s->pcm, frames, peak); }
-        if (peak && !g_heard) { g_heard = 1; printf("nn::audio: first buffer with sound (buffer %llu, peak %u)\n", g_total_appended, peak); }
+        if (peak && !g_heard) { g_heard = 1; }
         {   /* TEST ONLY, HL_AUDIO_HASH=<file> (round "four players"): one line per buffer the game hands to the device:
              * index, frames, peak, FNV-1a 64 of the game's own samples (before our stereo copy). Compares the mixer's output
              * of two builds (tests\p15_pcm_compare.py). One getenv at the first buffer; nothing without the variable. */
@@ -443,7 +438,7 @@ static void audio_AppendAudioOutBuffer(Ctx *c) {      /* (AudioOut *, AudioOutBu
                 else waveOutUnprepareHeader(g_wave, &s->hdr, sizeof s->hdr);
             }
             static int write_failed;                  /* [issue 182] once: an open device that takes no buffers is silent too */
-            if (wr != MMSYSERR_NOERROR && !write_failed) { write_failed = 1; printf("nn::audio: the device refused buffer %llu (%u): no sound for it, released by the clock\n", g_total_appended, (unsigned)wr); }
+            if (wr != MMSYSERR_NOERROR && !write_failed) { write_failed = 1; }
         }
         if (!s->prepared) {                           /* clock-driven: one buffer after the other in real time */
             LONGLONG now = now_ticks();
@@ -461,7 +456,6 @@ static void audio_AppendAudioOutBuffer(Ctx *c) {      /* (AudioOut *, AudioOutBu
             if (lead_max < 0) { const char *e = getenv("HL_AUDIO_LEAD"); lead_max = e ? atoi(e) : 16; }
             if (g_wave && gap * 100 < (unsigned long long)g_freq.QuadPart && (int)g_lead < lead_max) {   /* answered within 10 ms: the game was on time */
                 g_lead = g_lead ? g_lead + 2 : 6;
-                printf("nn::audio: the device played everything it had while the game was on time (underrun %llu): host lead now %u buffers\n", g_underruns, g_lead);
             }
         }
         if (g_tail - g_head > g_queue_max) g_queue_max = g_tail - g_head;
@@ -502,7 +496,6 @@ static void audio_StartAudioOut(Ctx *c) {             /* (AudioOut *) -> Result 
         if (g_wave) waveOutRestart(g_wave);
     }
     LeaveCriticalSection(&g_lock);
-    printf("nn::audio: StartAudioOut (%llu buffers queued)\n", g_total_appended - g_total_released);
     RET(0);
 }
 
@@ -530,7 +523,6 @@ static void audio_StopAudioOut(Ctx *c) {              /* (AudioOut *): everythin
     uint64_t ev = g_event;
     LeaveCriticalSection(&g_lock);
     if (ev) os_signal_event(ev);
-    printf("nn::audio: StopAudioOut\n");
 }
 
 static void audio_CloseAudioOut(Ctx *c) {             /* (AudioOut *) */
@@ -546,7 +538,6 @@ static void audio_CloseAudioOut(Ctx *c) {             /* (AudioOut *) */
     if (g_wav) wav_header();
     LeaveCriticalSection(&g_lock);
     if (w) waveOutClose(w);
-    printf("nn::audio: CloseAudioOut (%llu buffers appended, %llu released)\n", g_total_appended, g_total_released);
 }
 
 /* ---------------------------------------------------------------- audio device */
@@ -593,7 +584,7 @@ static DWORD WINAPI device_watch_thread(void *arg) {
         /* IMMDeviceEnumerator: slot 6 = RegisterEndpointNotificationCallback(IMMNotificationClient *) */
         hr = ((HRESULT (STDMETHODCALLTYPE *)(ComObj *, NotifyClient *))en->vtbl[6])(en, &g_nc);
     }
-    if (FAILED(hr)) printf("nn::audio: the Windows device notification is not available (0x%08lx): output device changes are not reported\n", (unsigned long)hr);
+    if (FAILED(hr)) {}
     Sleep(INFINITE);                                          /* keeps the apartment and the registration alive */
     return 0;
 }
@@ -657,11 +648,9 @@ static void opus_load(void) {
     g_opus_tried = 1;
     const char *env = getenv("HL_OPUS_DLL");
     const char *const tries[] = { env, "libopus-0.dll", "opus.dll", "C:\\msys64\\ucrt64\\bin\\libopus-0.dll", "C:\\msys64\\mingw64\\bin\\libopus-0.dll", "C:\\msys64\\clang64\\bin\\libopus-0.dll" };
-    const char *used = NULL;
     for (unsigned i = 0; i < sizeof tries / sizeof tries[0] && !g_opus_dll; i++) {
         if (!tries[i]) continue;
         g_opus_dll = LoadLibraryExA(tries[i], NULL, strchr(tries[i], '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0);
-        used = tries[i];
     }
     if (g_opus_dll) {
         p_opus_decoder_get_size = (int (*)(int))GetProcAddress(g_opus_dll, "opus_decoder_get_size");
@@ -669,7 +658,6 @@ static void opus_load(void) {
         p_opus_decode = (int (*)(void *, const unsigned char *, int, int16_t *, int, int))GetProcAddress(g_opus_dll, "opus_decode");
         if (!p_opus_decoder_get_size || !p_opus_decoder_init || !p_opus_decode) g_opus_dll = NULL;
     }
-    printf("nn::codec: libopus %s%s\n", g_opus_dll ? "loaded from " : "NOT FOUND: Opus streams will be silent (set HL_OPUS_DLL)", g_opus_dll ? used : "");
 }
 
 static uint32_t be32(uint64_t a) { uint32_t v = rd32(a); return (v >> 24) | ((v >> 8) & 0xff00) | ((v << 8) & 0xff0000) | (v << 24); }
@@ -694,8 +682,6 @@ static void opus_Initialize(Ctx *c) {                 /* (this, int sampleRate, 
         ok = p_opus_decoder_init((void *)(uintptr_t)buffer, rate, channels) == 0;
         if (ok) wr64(self + OBJ_STATE, buffer);
     }
-    printf("nn::codec: HardwareOpusDecoder::Initialize(%d Hz, %d channels, work buffer %llu bytes): %s\n", rate, channels,
-           (unsigned long long)A4, ok ? "libopus decoder ready" : "no decoder, output will be silence");
     RET(0);
 }
 
@@ -715,7 +701,7 @@ static void opus_DecodeInterleaved(Ctx *c) {          /* (this, size_t *consumed
     if (st) {
         frames = p_opus_decode(st, (const unsigned char *)(uintptr_t)(in + OPUS_HEADER), (int)len, out, room > OPUS_MAX_FRAMES ? OPUS_MAX_FRAMES : room, 0);
         if (frames < 0) {
-            if (InterlockedIncrement64(&g_opus_errors) <= 5) printf("nn::codec: opus_decode error %d (packet of %u bytes, input %llu bytes)\n", frames, len, (unsigned long long)in_size);
+            if (InterlockedIncrement64(&g_opus_errors) <= 5) {}
             RET(6);
             return;
         }
@@ -728,9 +714,6 @@ static void opus_DecodeInterleaved(Ctx *c) {          /* (this, size_t *consumed
     wr32(A2, (uint32_t)frames);
     InterlockedAdd64(&g_opus_frames, frames);
     LONG64 n = InterlockedIncrement64(&g_opus_packets);
-    if (n == 1 || n % 5000 == 0)
-        printf("nn::codec: %lld Opus packets decoded (%lld frames, %lld errors); last: %u bytes -> %d frames\n",
-               (long long)n, (long long)g_opus_frames, (long long)g_opus_errors, len, frames);
     RET(0);
 }
 
@@ -758,7 +741,6 @@ static void opus_unknown(Ctx *c) {                    /* a virtual function the 
     for (int i = 0; i < OPUS_SLOTS; i++)
         if (name == g_opus_names[i] && !g_opus_seen[i]) {
             g_opus_seen[i] = 1;
-            printf("nn::codec: %s called (x1=%llx x2=%llx x3=%llx) -> 0\n", name, (unsigned long long)A1, (unsigned long long)A2, (unsigned long long)A3);
         }
     RET(0);
 }

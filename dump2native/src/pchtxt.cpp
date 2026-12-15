@@ -297,7 +297,6 @@ std::pair<std::optional<std::string>, std::vector<Block>> parse_pchtxt(const std
         Bytes data;
         try { data = val[0] == '"' ? unescape(val.substr(1, val.size() - 2)) : hex_bytes(val, little); }
         catch (const Error& e) { throw ModError(std::format("{} line {}: {}", name, n, e.what())); }
-        // i128::from_str_radix(off, 16).unwrap_or(i128::MAX / 2) + shift - NSO_HEADER, then `as i64`
         unsigned __int128 v = 0;
         bool over = false;
         const unsigned __int128 max = ((unsigned __int128)1 << 127) - 1;
@@ -596,4 +595,4 @@ size_t apply(Bytes& elf, const std::vector<Mod>& mods, const Log& log) {
     return written.size();
 }
 
-} // namespace hl::pchtxt
+}

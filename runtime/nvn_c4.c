@@ -184,8 +184,8 @@ static int gltest_case(const char *name, GLuint tex, GLuint smp, const float dst
     int bad = 0;
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-    if (!nvn_c4_draw_texture_words(dst, src, &w)) { printf("  FAIL %s: the encoder wrote nothing\n", name); return 1; }
-    if (!nvn_c4_draw_texture_gl(tex, smp, &w, 0, 0.f)) { printf("  FAIL %s: not drawn\n", name); return 1; }
+    if (!nvn_c4_draw_texture_words(dst, src, &w)) { return 1; }
+    if (!nvn_c4_draw_texture_gl(tex, smp, &w, 0, 0.f)) { return 1; }
     glReadPixels(0, 0, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, px);
     for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
         uint8_t want[4] = {0, 0, 0, 0};
@@ -194,8 +194,6 @@ static int gltest_case(const char *name, GLuint tex, GLuint smp, const float dst
             memcpy(want, texels[flip_y ? 1 - ty : ty][flip_x ? 3 - tx : tx], 4);
         }
         if (memcmp(want, px + (y * 16 + x) * 4, 4)) {
-            if (bad < 4) printf("  FAIL %s: pixel (%d,%d) = %02x %02x %02x %02x, expected %02x %02x %02x %02x\n", name, x, y, px[(y * 16 + x) * 4], px[(y * 16 + x) * 4 + 1],
-                                px[(y * 16 + x) * 4 + 2], px[(y * 16 + x) * 4 + 3], want[0], want[1], want[2], want[3]);
             bad++;
         }
     }

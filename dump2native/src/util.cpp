@@ -35,7 +35,6 @@ std::string py_repr(double v) {
     if (std::isnan(v)) return "nan";
     if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
     if (v == 0.0) return std::signbit(v) ? "-0.0" : "0.0";
-    // shortest round-trip digits (the closest of the shortest, as Rust's {:e} and Python's repr write them)
     char e[64];
     {
         auto r = std::to_chars(e, e + sizeof e - 1, v, std::chars_format::scientific);
@@ -90,7 +89,6 @@ std::string fmt_secs(double secs) {
     return buf;
 }
 
-// ---- SHA-256 (FIPS 180-4)
 
 Bytes sha256(const uint8_t* p, size_t n) {
     Sha256 s;
@@ -143,7 +141,7 @@ bool write_if_changed(const fs::path& p, const Bytes& content) {
     return true;
 }
 
-} // namespace hl
+}
 
 #include <atomic>
 #include <exception>
@@ -163,7 +161,7 @@ void parallel_for(size_t n, size_t threads, const std::function<void(size_t)>& j
             catch (...) {
                 std::lock_guard<std::mutex> g(mu);
                 if (!err) err = std::current_exception();
-                next = n; // nothing more is started
+                next = n;
                 return;
             }
         }
@@ -174,4 +172,4 @@ void parallel_for(size_t n, size_t threads, const std::function<void(size_t)>& j
     for (auto& t : pool) t.join();
     if (err) std::rethrow_exception(err);
 }
-} // namespace hl
+}

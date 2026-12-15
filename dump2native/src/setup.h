@@ -1,14 +1,14 @@
-// `dump2native setup`: from a fresh clone and YOUR OWN dump to a runnable build, on Linux and Windows. The launcher follows
-// the step lines, build/setup_state.json and build/logs/; every step runs inside this program. The dump is one folder:
+// `dump2native setup`: from a fresh clone and YOUR OWN dump to a runnable build, on Linux and Windows. booside.exe follows
+// the step lines, build/setup_state.json and build/logs/. Every step runs inside this program. The dump is one folder:
 // exefs/ (main, sdk, subsdk1, rtld, main.npdm: plain NSO files of the build in VERSION) and romfs/ (*.pkz, movie/).
-// Steps, resumable (a finished one is skipped; --from <step> repeats it and the rest; dump2native/README.md "Steps"):
+// Steps, resumable (a finished one is skipped, --from <step> repeats it and the rest, dump2native/README.md "Steps"):
 //   deps     the compiler and the libraries the link step needs (always runs)
 //   verify   the dump is the exact version this port handles (SHA-256, NSO build ID, RomFS manifest)
-//   convert  main, sdk, subsdk0 -> targets/exefs/*.elf (nso.h); the ExeFS and RomFS placed under targets/
-//   mods     emulator-style code mods patched into targets/exefs/main.elf (pchtxt.h; always runs)
+//   convert  main, sdk, subsdk0 -> targets/exefs/*.elf (nso.h). The ExeFS and RomFS placed under targets/
+//   mods     emulator-style code mods patched into targets/exefs/main.elf (pchtxt.h, always runs)
 //   tables   runtime/gen/ from YOUR sdk and main (tables.h)
 //   lift     main.elf -> build/gen_eh (eh.h)
-//   compile  build/gen_eh -> build/obj (compile.h; the longest step)
+//   compile  build/gen_eh -> build/obj (compile.h, the longest step)
 //   link     build/game.so and the runtime (link.h)
 //   check    skipped: the lifter against Unicorn is a developer's tool
 #pragma once
@@ -30,14 +30,13 @@ struct Args {
     std::optional<std::string> mods, llvm, repo;
 };
 
-Args parse(const std::vector<std::string>& args); // throws Error with argparse's wording
+Args parse(const std::vector<std::string>& args);
 std::string abspath(const std::string& p);         // os.path.abspath: absolute, normalised, symbolic links kept
 
 // what the build's children see: the runtime's and lifter's test switches never reach them
 void child_env(Command& c);
 
 // dst = a real folder with the files of src, so the build folder holds the game on its own (portable): moved when `mv`,
-// else hard-linked or copied. A file already in dst with the same size is kept, so an interrupted run resumes.
 std::string place_folder(const fs::path& dst, const fs::path& src, bool mv);
 // A copy that is either whole or not there
 void copy_whole(const fs::path& from, const fs::path& to);
@@ -48,4 +47,4 @@ bool convert_lost(const fs::path& targets);
 
 int main(const std::vector<std::string>& args);
 
-} // namespace hl::setup
+}

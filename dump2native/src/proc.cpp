@@ -83,7 +83,6 @@ RunResult run(const Command& cmd, std::optional<uint64_t> limit) {
     HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
     std::wstring cl = quote_arg(widen(cmd.program));
     for (auto& a : cmd.args) cl += L" " + quote_arg(widen(a));
-    // the environment: this process's, with the changes
     std::map<std::wstring, std::pair<std::wstring, std::wstring>> envm; // upper name -> (name, value)
     if (wchar_t* blk = GetEnvironmentStringsW()) {
         for (wchar_t* p = blk; *p; p += wcslen(p) + 1) {
@@ -215,4 +214,4 @@ RunResult run(const Command& cmd, std::optional<uint64_t> limit) {
 
 #endif
 
-} // namespace hl
+}

@@ -5,7 +5,6 @@
 
 namespace hl {
 
-// an LZ4 block of exactly `size` bytes (lz4_flex's safe decode: malformed or short data is an error)
 static Bytes lz4_block(const uint8_t* in, size_t n, size_t size) {
     Bytes out;
     out.reserve(size);
@@ -28,7 +27,7 @@ static Bytes lz4_block(const uint8_t* in, size_t n, size_t size) {
         len += 4;
         if (out.size() + len > size) throw Error("LZ4: output larger than expected");
         size_t from = out.size() - off;
-        for (size_t k = 0; k < len; k++) out.push_back(out[from + k]); // may overlap: byte by byte
+        for (size_t k = 0; k < len; k++) out.push_back(out[from + k]);
     }
     if (out.size() != size) throw Error("LZ4: output smaller than expected");
     return out;
@@ -149,4 +148,4 @@ Converted nso2elf(const Bytes& d) {
     return res;
 }
 
-} // namespace hl
+}

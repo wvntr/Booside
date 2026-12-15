@@ -1,4 +1,4 @@
-/* [witchtime] #54: ASTC textures already turned into BC7 (`dump2native textures`; bc7_textures in graphics.ini, on by default). A texture
+/* [witchtime] #54: ASTC textures already turned into BC7 (`dump2native textures`, bc7_textures in graphics.ini, on by default). A texture
  * is found by a hash of its ASTC bytes, so nothing of the game's data changes, a mod's texture is simply not found, and
  * anything not found goes the way it always went (decoded here, BC3).
  *   <dir>/index.wtx   "WTXI", u32 version, u32 shards, u32 entries; shards x 32 bytes of file name; the entries, sorted by hash
@@ -21,7 +21,7 @@ static uint32_t g_n, g_shards;
 static char (*g_name)[32];
 static char g_dir[512];
 
-/* every word of the texture: nvn_gl.c mem_hash(p, n, 1), and texpack.rs */
+/* every word of the texture: nvn_gl.c mem_hash(p, n, 1) */
 uint64_t tex_pack_hash(const uint8_t *p, size_t n) {
     uint64_t h = 0x9E3779B97F4A7C15ULL ^ n, w;
     for (size_t i = 0; i + 8 <= n; i += 8) { memcpy(&w, p + i, 8); h = (h ^ w) * 0x100000001B3ULL; h ^= h >> 29; }

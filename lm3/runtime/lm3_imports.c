@@ -62,7 +62,6 @@ static void web_ShowOfflineHtmlPage(Ctx *c) {
         memset((void *)(uintptr_t)A0, 0, 0x1010);
         wr32(A0, 2); /* OfflineExitReason_WindowClosed */
     }
-    printf("nn::web::ShowOfflineHtmlPage: offline web applet not modelled (%s); returning closed\n", doc);
     trace_printf("     nn::web::ShowOfflineHtmlPage (%s) -> WindowClosed\n", doc);
     RET(0);
 }
@@ -82,7 +81,7 @@ static void hid_EnqueueVibrationValue(Ctx *c) {
 
 /* nn::hid::GetNpadState(NpadFullKeyState *, id): the runtime's own, then at player 1's Discord's turn (presence.c) and,
  * with LM3_DEBUG, the debug menu's (debug_menu.c) */
-int lm3_debug_tick(Ctx *c, uint64_t pad); void lm3_debug_boot(void); int lm3_debug_on(void); void lm3_presence_tick(Ctx *c); void lm3_mouse_aim(Ctx *c, uint64_t out); void lm3_quicker(void);
+int lm3_debug_tick(Ctx *c, uint64_t pad); void lm3_debug_boot(void); int lm3_debug_on(void); void lm3_presence_tick(Ctx *c); void lm3_mouse_aim(Ctx *c, uint64_t out); void lm3_update_speed(void);
 /* graphics.ini hud = off (#118; game_shim_eh.c hud_hidden). The game picks the HUD's state only when a level starts or
  * the pause menu closes, so a change made in a level (the F1 panel) asks it again here, on the game's own thread: its
  * "show the HUD" function (main+0xcf8f0) for the HUD last shown, only while GameplayState (main+0x1c69230) is the top
@@ -110,7 +109,7 @@ static void hid_GetNpadState_tick(Ctx *c) {
     hud_option_tick(c);
     lm3_presence_tick(c);
     lm3_mouse_aim(c, out);
-    lm3_quicker();
+    lm3_update_speed();
     if (lm3_debug_on() && lm3_debug_tick(c, *(uint64_t *)(uintptr_t)(out + 8))) memset((void *)(uintptr_t)(out + 8), 0, 0x18);      /* buttons and sticks, as nnhid.c pad_gate */
 }
 
@@ -164,12 +163,11 @@ static const ImportDef lm3_imports[] = {
  * (game_shim_eh.c h_aspect). A constant that is not the expected one (another build of main) is left alone. */
 static void set_const(uint64_t off, float was, float now, const char *what) {
     float *p = (float *)(uintptr_t)(GUEST_BASE + off);
-    if (*p != was) { printf("lm3: %s: main+0x%llx is %g, not %g: left alone\n", what, (unsigned long long)off, *p, was); return; }
+    if (*p != was) { return; }
     void *page = (void *)((uintptr_t)p & ~(uintptr_t)0xfff);      /* read-only by now (hostrt.c), unless HL_NO_PROTECT */
     plat_protect(page, 0x1000, PLAT_RW);
     *p = now;
     if (!getenv("HL_NO_PROTECT")) plat_protect(page, 0x1000, PLAT_RO);
-    printf("lm3: %s: main+0x%llx %g -> %g\n", what, (unsigned long long)off, was, now);
 }
 /* Retail Luigi's Mansion 3 (v1.4.0) asset bug workaround (GitHub issue #67):
  * Luigi's Prologue handheld flashlight submesh (1091 verts, 1548 tris, all bound 100% to bone 25) is stored in
@@ -215,8 +213,6 @@ static int lm3_fix_flashlight_morph_deltas(uint32_t *del) {
         patched = 1;
     }
     ReleaseSRWLockExclusive(&g_fl_morph_lock);
-    if (patched)
-        printf("lm3: issue #67 workaround (retail global.data asset bug): collapsed 26 stray Prologue flashlight morph vertices (879..904)\n");
     return patched;
 }
 
@@ -248,8 +244,6 @@ static void lm3_hook_flashlight_morph_job(void) {
     uint64_t *slot = (uint64_t *)(uintptr_t)(GUEST_BASE + LM3_SKIN_MORPH_VTABLE_OFF);
     uint64_t want = GUEST_BASE + LM3_SKIN_MORPH_FN_OFF;
     if (*slot != want) {
-        printf("lm3: flashlight morph workaround: main+0x%llx is 0x%llx, not 0x%llx: left alone\n",
-               (unsigned long long)LM3_SKIN_MORPH_VTABLE_OFF, (unsigned long long)*slot, (unsigned long long)want);
         return;
     }
     *slot = hostfn_address("lm3_skin_morph_job", lm3_skin_morph_job);
@@ -307,9 +301,8 @@ static void lm3_skin_job(Ctx *c) {
         if (mine) {
             LONG64 b = 0;
             for (uint32_t i = 0; i < nv * 12; i++) if (memcmp(&mine[i], &out[i], 4)) b++;
-            if (b && InterlockedIncrement64(&bad) <= 5) printf("lm3: skinning check: job %llx, %u vertices: %lld words differ from the lifted function\n", (unsigned long long)job, nv, (long long)b);
+            if (b && InterlockedIncrement64(&bad) <= 5) {}
             LONG64 n = InterlockedIncrement64(&jobs); InterlockedAdd64(&verts, nv);
-            if (n % 20000 == 0) printf("lm3: skinning check: %lld jobs, %lld vertices compared, %lld jobs with a difference\n", (long long)n, (long long)verts, (long long)bad);
             free(mine);
         }
         return;
@@ -341,22 +334,28 @@ static void lm3_skin_job(Ctx *c) {
 }
 static void lm3_hook_skin_job(void) {
     const char *e = getenv("HL_SKIN_NATIVE"), *k = getenv("HL_SKIN_CHECK");
-    if (e && !atoi(e)) { printf("lm3: CPU skinning: the lifted function (HL_SKIN_NATIVE=0)\n"); return; }
+    if (e && !atoi(e)) { return; }
     int fma = hl_has_fma3() && !getenv("HL_NO_FMA3") && !(e && atoi(e) == 2);     /* HL_SKIN_NATIVE=2 (test): the SSE2 job on a CPU with FMA3 */
     uint64_t *slot = (uint64_t *)(uintptr_t)(GUEST_BASE + LM3_SKIN_VTABLE_OFF);
     if (*slot != GUEST_BASE + LM3_SKIN_FN_OFF) {
-        printf("lm3: CPU skinning: main+0x%llx is 0x%llx, not main+0x%llx: the lifted function\n", (unsigned long long)LM3_SKIN_VTABLE_OFF, (unsigned long long)*slot, (unsigned long long)LM3_SKIN_FN_OFF);
         return;
     }
     g_skin_check = k && atoi(k);
     *slot = hostfn_address("lm3_skin_job", lm3_skin_job);
     if (fma) g_skin_run = skin_run;
-    printf("lm3: CPU skinning: native (%s)%s\n", fma ? "SSE + FMA" : "SSE2, this CPU has no FMA3", g_skin_check ? "; TEST: every job checked against the lifted function (HL_SKIN_CHECK)" : "");
 }
 #else
-static void lm3_hook_skin_job(void) { printf("lm3: CPU skinning: the lifted function (the native one is SSE + FMA, x86-64 only)\n"); }
+static void lm3_hook_skin_job(void) { }
 #endif
 
+void lm3_rate_apply(void) {
+    static const struct { uint64_t off; float stock; } k[2] = {{0x13c94dc, 100.0f / 3.0f}, {0x13c8e64, 350.0f}};
+    const int fps = gfx_options()->frame_rate;
+    for (int i = 0; i < 2; i++) {
+        float now = *(float *)(uintptr_t)(GUEST_BASE + k[i].off), want = fps <= 30 ? k[i].stock : i ? 0.0f : 1000.0f / (float)fps;
+        if (now != want) set_const(k[i].off, now, want, "frame_rate");
+    }
+}
 void lm3_image_options(void) {
     const char *e = getenv("RECOMPS_ASPECT");      /* gfx_options.c: aspect_ratio, when it is not 16:9 */
     float a = e ? (float)atof(e) : 0.0f;

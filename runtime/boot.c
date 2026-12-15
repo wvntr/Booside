@@ -128,7 +128,6 @@ static DWORD WINAPI profiler(LPVOID arg) {
     if (sscanf(getenv("HL_PROF"), "%d,%d,%c", &start, &dur, &mode) < 2 || dur <= 0) return 0;
     Sleep((DWORD)start * 1000);
     ULONGLONG end = GetTickCount64() + (ULONGLONG)dur * 1000;
-    unsigned samples = 0;
     if (mode == 'f') {        /* HL_PROF=<start>,<dur>,f : spin reading c->fn / x30: every function the main thread enters */
         while (GetTickCount64() < end) {
             for (int r = 0; r < 4096; r++) {
@@ -137,13 +136,10 @@ static DWORD WINAPI profiler(LPVOID arg) {
                 while (g_prof[h].callee && g_prof[h].callee != callee) h = (h + 1) % PROF_MAX;
                 if (!g_prof[h].callee) { if (g_prof_used >= PROF_MAX - 16) continue; g_prof[h].callee = callee; g_prof[h].caller = caller; g_prof_used++; }
                 g_prof[h].n++;
-                samples++;
             }
         }
-        printf("\n[prof] %u reads of the main thread's current function (function, first lr seen: reads)\n", samples);
         for (int j = 0; j < PROF_MAX; j++)
-            if (g_prof[j].callee)
-                printf("[prof] f_%llx lr %llx: %u\n", (unsigned long long)g_prof[j].callee, (unsigned long long)g_prof[j].caller, g_prof[j].n);
+            {}
         return 0;
     }
     while (GetTickCount64() < end) {
@@ -165,7 +161,6 @@ static DWORD WINAPI profiler(LPVOID arg) {
             if (!ctx.Rip) break;
         }
         ResumeThread(g_prof_target);
-        samples++;
         for (int i = 0; i < k; i++) {
             uint64_t callee = chain[i], caller = i + 1 < k ? chain[i + 1] : 0;
             int j;
@@ -175,9 +170,8 @@ static DWORD WINAPI profiler(LPVOID arg) {
         }
         for (ULONGLONG t0 = GetTickCount64(); GetTickCount64() - t0 < 1;) YieldProcessor();
     }
-    printf("\n[prof] %u samples of the main thread (callee <- caller: samples)\n", samples);
     for (int j = 0; j < g_prof_used; j++)
-        printf("[prof] f_%llx <- f_%llx: %u\n", (unsigned long long)g_prof[j].callee, (unsigned long long)g_prof[j].caller, g_prof[j].n);
+        {}
     return 0;
 }
 
@@ -197,7 +191,6 @@ static size_t main_stack_size_from_npdm(void) {
     }
     fclose(f);
     uint32_t size; memcpy(&size, h + 0x1c, 4);
-    printf("main.npdm: main thread stack 0x%x bytes, priority %u, default core %u\n", size, h[0xe], h[0xf]);
     return ((size_t)size + 0xfff) & ~(size_t)0xfff;
 }
 
@@ -210,10 +203,6 @@ void main_stack_report(void) {
     MEMORY_BASIC_INFORMATION lo, hi;
     VirtualQuery((void *)(uintptr_t)(g_main_stack_base - 0x1000), &lo, sizeof lo);
     VirtualQuery((void *)(uintptr_t)(g_main_stack_base + g_main_stack_size), &hi, sizeof hi);
-    printf("main guest stack: 0x%llx bytes at %llx, deepest use 0x%llx bytes (%.1f%%); page below: %s, page above: %s\n",
-           (unsigned long long)g_main_stack_size, (unsigned long long)g_main_stack_base,
-           (unsigned long long)((const uint8_t *)e - (const uint8_t *)p), 100.0 * (double)((const uint8_t *)e - (const uint8_t *)p) / (double)g_main_stack_size,
-           lo.State == MEM_RESERVE ? "no access" : "ACCESSIBLE", hi.State == MEM_RESERVE ? "no access" : "ACCESSIBLE");
 }
 
 static DWORD WINAPI guest_main(LPVOID arg) {
@@ -239,15 +228,12 @@ static DWORD WINAPI guest_main(LPVOID arg) {
     g_main_stack_size = stack_size;
 
     /* [witchtime] main's DT_INIT first, as the loader runs it: its __nnmusl_init_dso registers main's TLS (b3_imports.c) */
-    printf("\n[phase 0] DT_INIT\n");
     call_guest(&c, GUEST_BASE + DT_INIT_OFF);
 
-    printf("\n[phase 1] nninitStartup\n");
     trace_printf("=== phase 1: nninitStartup\n");
     call_guest(&c, NNINIT_STARTUP);
 
     int count = (int)(INIT_ARRAY_SIZE / 8);
-    printf("[phase 2] %d static constructors\n", count);
     trace_printf("=== phase 2: static constructors\n");
     for (int i = 0; i < count; i++) {
         uint64_t fn = rd64(INIT_ARRAY + (uint64_t)i * 8);
@@ -256,12 +242,10 @@ static DWORD WINAPI guest_main(LPVOID arg) {
         call_guest(&c, fn);
     }
 
-    printf("[phase 3] nnMain\n");
     trace_printf("=== phase 3: nnMain\n");
     call_guest(&c, NN_MAIN);
     { void clib_run_atexit(Ctx *c); clib_run_atexit(&c); }   /* clib.c: functions registered with atexit, as a normal exit does */
 
-    printf("\nnnMain returned.\n");
     print_import_summary(stdout);
     return 0;
 }
@@ -278,24 +262,24 @@ static int b3_main(int argc, char **argv) {
         char rom[1024];
         snprintf(rom, sizeof rom, "%.*s../romfs", sl ? (int)(sl - g_elf + 1) : 0, g_elf);
         if (!(e && e[0]) && GetFileAttributesA("../romfs") == INVALID_FILE_ATTRIBUTES) {
-            if (GetFileAttributesA(rom) != INVALID_FILE_ATTRIBUTES) { _putenv_s("HL_ROMFS", rom); printf("romfs: %s (beside main.elf's folder; HL_ROMFS not set)\n", rom); }
+            if (GetFileAttributesA(rom) != INVALID_FILE_ATTRIBUTES) { _putenv_s("HL_ROMFS", rom); }
             else if (argc > 1) { console_log('E', "Application Load", "The game's files (romfs) were not found"); fprintf(stderr, "booside-runtime: the game's files (romfs) were not found: no HL_ROMFS, no ../romfs, no %s\n", rom); return 1; }
         }
     }
     if (argc <= 1) {    /* started by hand with no path (issues #17, #20): say how it is started instead of "cannot open main.elf" */
         FILE *f = fopen(g_elf, "rb");
         if (!f) {
-            fprintf(stderr, "booside-runtime: no main.elf given. Start the game with the launcher (booside, its Play button): it passes\n"
-                            "the path of targets/exefs/main.elf and the game's folders and settings. By hand, as the launcher does, from build/run:\n"
+            fprintf(stderr, "booside-runtime: no main.elf given. Start the game with booside.exe (the Play button): it passes\n"
+                            "the path of targets/exefs/main.elf and the game's folders and settings. By hand, from build/run:\n"
                             "  HL_ROMFS=<Booside folder>/targets/romfs ../booside-runtime ../../targets/exefs/main.elf\n");
             return 1;
         }
         fclose(f);
     }
 #ifdef __linux__
-    prctl(PR_SET_NAME, "Booside");          /* [witchtime] process name (B2recomp's is also game_native); threads made later inherit it */
+    prctl(PR_SET_NAME, "Booside");          /* [witchtime] process name (B2recomp's is also game_native). Threads made later inherit it */
 #endif // oh my god what is this code help me
-    SDL_SetAppMetadata("Booside", NULL, "hotelluigi");   /* [witchtime] window / audio stream / taskbar name; app id hotelluigi */
+    SDL_SetAppMetadata("Booside", NULL, "hotelluigi");   /* [witchtime] window / audio stream / taskbar name. App id hotelluigi */
     {   /* pad tools and their self-test (nnpad_sdl.c): no game is started */
         int nnhid_pad_selftest(void), nnpad_tool(int, char **);
         int tool;
@@ -343,7 +327,7 @@ static int b3_main(int argc, char **argv) {
     register_sdk2_imports();                 /* SDK families (lifted sdk.elf code + offline service answers): fills only; after the C runtime because its self-test needs every handler */
     { void audit_startup(void); audit_startup(); }   /* hostrt.c: fake audit / HL_STRICT (plan\FAKE_AUDIT.md) */
     display_init();
-    { void lm3_image_options(void); lm3_image_options(); }      /* [lm3] frame_rate / aspect_ratio constants of main (lm3/runtime/lm3_imports.c); after the window: aspect_ratio = auto */
+    { void lm3_image_options(void); lm3_image_options(); }      /* [lm3] frame_rate / aspect_ratio constants of main (lm3/runtime/lm3_imports.c). After the window: aspect_ratio = auto */
     int seconds = argc > 2 ? atoi(argv[2]) : 0;      /* no number = no time limit (a player's launch); tests pass theirs */
 #ifdef __APPLE__
     /* [witchtime] macOS: this thread, the program's first, is the only one the window's events can be read on: it reads
@@ -359,15 +343,10 @@ static int b3_main(int argc, char **argv) {
         for (unsigned done = 0, h; wr == WAIT_TIMEOUT && (h = nvn_gl_held_ms()) > done + 50; done = h) wr = WaitForSingleObject(t, h - done);
     }
     if (wr == WAIT_TIMEOUT) {
-        printf("\nstill running after %d s with %d guest thread(s) started: stopping here.\n", seconds, guest_thread_count());
         trace_printf("=== stopped by the time limit after %d s\n", seconds);
         main_stack_report();
         if (g_main_ctx) {
-            printf("main thread: last function f_%llx  lr=%llx  %s%s (from %llx)\n", (unsigned long long)g_main_ctx->fn,
-                   (unsigned long long)g_main_ctx->x[30], g_main_ctx->in_import ? "in " : "",
-                   g_main_ctx->in_import ? g_main_ctx->in_import : "guest code", (unsigned long long)g_main_ctx->import_from);
-            for (int i = 19; i < 29; i++) printf("  x%d %016llx%s", i, (unsigned long long)g_main_ctx->x[i], i % 3 == 0 ? "\n" : "");
-            printf("\n");
+            for (int i = 19; i < 29; i++) {}
             /* where is the main host thread really? sample its instruction pointer and unwind */
             for (int s = 0; s < 3; s++) {
                 Sleep(50);
@@ -376,12 +355,10 @@ static int b3_main(int argc, char **argv) {
                 ctx.ContextFlags = CONTEXT_FULL;
                 SuspendThread(t);
                 GetThreadContext(t, &ctx);
-                printf("  host rip sample %d: rip=%p -> f_%llx |", s, (void *)ctx.Rip, (unsigned long long)guest_function_of(ctx.Rip));
                 uint64_t last = 0;
                 for (int depth = 0, shown = 0; depth < 200 && shown < 12; depth++) {
                     uint64_t g = guest_function_of(ctx.Rip);
-                    if (g && g != last) { printf(" f_%llx", (unsigned long long)g); shown++; last = g; }
-                    else if (!g && depth == 0) printf(" [host %p]", (void *)ctx.Rip);
+                    if (g && g != last) { shown++; last = g; }
                     DWORD64 base;
                     RUNTIME_FUNCTION *rf = RtlLookupFunctionEntry(ctx.Rip, &base, NULL);
                     if (!rf) break;
@@ -389,15 +366,10 @@ static int b3_main(int argc, char **argv) {
                     RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, ctx.Rip, rf, &ctx, &hd, &est, NULL);
                     if (!ctx.Rip) break;
                 }
-                printf("\n");
                 ResumeThread(t);
             }
             for (int s = 0; s < 8; s++) {            /* is it moving? sample a few times */
                 Sleep(37);
-                printf("  sample %d: f_%llx lr=%llx x0=%llx x1=%llx x8=%llx x9=%llx x11=%llx x12=%llx\n", s,
-                       (unsigned long long)g_main_ctx->fn, (unsigned long long)g_main_ctx->x[30], (unsigned long long)g_main_ctx->x[0],
-                       (unsigned long long)g_main_ctx->x[1], (unsigned long long)g_main_ctx->x[8], (unsigned long long)g_main_ctx->x[9],
-                       (unsigned long long)g_main_ctx->x[11], (unsigned long long)g_main_ctx->x[12]);
             }
         }
         dump_guest_threads(stdout);
@@ -410,13 +382,10 @@ static int b3_main(int argc, char **argv) {
             for (char *spec = strtok(buf, ";"); spec; spec = strtok(NULL, ";")) {
                 char *colon = strchr(spec, ':');
                 uint64_t p = icall_first_x0(strtoull(spec, NULL, 16));
-                printf("[chain] %s: x0=%llx\n", spec, (unsigned long long)p);
                 for (char *o = colon ? colon + 1 : NULL; p; o = o ? strchr(o, ',') : NULL) {
                     MEMORY_BASIC_INFORMATION mi;
-                    if (!VirtualQuery((void *)(uintptr_t)p, &mi, sizeof mi) || mi.State != MEM_COMMIT) { printf("[chain]   %llx not mapped\n", (unsigned long long)p); break; }
-                    printf("[chain]   %llx:", (unsigned long long)p);
-                    for (int w = 0; w < 0x130; w += 8) printf("%s%016llx", w % 0x40 ? " " : "\n[chain]     ", (unsigned long long)rd64(p + w));
-                    printf("\n");
+                    if (!VirtualQuery((void *)(uintptr_t)p, &mi, sizeof mi) || mi.State != MEM_COMMIT) { break; }
+                    for (int w = 0; w < 0x130; w += 8) {}
                     if (!o) break;
                     if (*o == ',') o++;
                     uint64_t off = strtoull(o, NULL, 16);
@@ -433,9 +402,8 @@ static int b3_main(int argc, char **argv) {
 
 int main(int argc, char **argv) { return b3_main(argc, argv); }
 
-/* [witchtime] the same entry in libhotelluigi.so (dump2native/src/link.rs, Linux): the Hotel Luigi launcher (launcher/) loads it
- * and calls this to run the game in its own process and window (display.c takes the launcher's window) */
+/* [witchtime] the same entry in libhotelluigi.so (Linux), called by hl_main.c */
 int hl_host_main(int argc, char **argv) {
-    __argc = argc; __argv = argv;     /* the process's own are the launcher's: sdk.elf is found next to main.elf (sdklift_rt.c, nvn_vk_store.c) */
+    __argc = argc; __argv = argv;     /* sdk.elf is found next to main.elf (sdklift_rt.c, nvn_vk_store.c) */
     return b3_main(argc, argv);
 }

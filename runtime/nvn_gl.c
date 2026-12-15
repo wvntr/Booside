@@ -216,7 +216,7 @@ GLO(X)
 static int gl_has_(const void *fn, const char *name) {
     static int nlog;
     if (fn) return 1;
-    if (nlog < 30) { nlog++; printf("nvn_gl: this OpenGL driver lacks %s: the NVN feature that needs it has no effect\n", name); fflush(stdout); }
+    if (nlog < 30) { nlog++; }
     return 0;
 }
 #define gl_has(fn, name) gl_has_((const void *)(uintptr_t)(fn), name)
@@ -366,7 +366,6 @@ static struct {
 } g_st;
 static LONG64 g_frame_draws, g_frame_skipped, g_frame_clears;
 static int g_debug, g_logn;
-static const char *g_cur_op = "";
 static volatile LONG g_setshaders_calls, g_with_text, g_without_text;
 static LONG g_bufhist[6][32], g_storhist[32];
 
@@ -376,8 +375,6 @@ static LONG g_bufhist[6][32], g_storhist[32];
  * thread (how long it was blocked in gl_run), PACE is the sleep of display_pace. */
 enum { PF_SUBMIT, PF_PREP, PF_DRAWCALL, PF_ARENA, PF_TEXHASH, PF_TEXUP, PF_HANDLE, PF_DISPATCH, PF_CFLUSH, PF_COPY, PF_PRESENT, PF_SWAP,
        PF_OTHERJOB, PF_WAIT_SUBMIT, PF_WAIT_PRESENT, PF_WAIT_OTHER, PF_PACE, PF_XLATE, PF_GLCOMPILE, PF_N };
-static const char *const k_pf_name[PF_N] = {"submit", "prep", "drawcall", "arena", "texhash", "texupload", "handle", "dispatch", "cflush", "copy", "present", "swap",
-                                            "otherjob", "wait-submit", "wait-present", "wait-other", "pace", "shader-translate", "shader-compile"};
 static volatile LONG64 g_pf[PF_N], g_pfn[PF_N];
 static LONG64 g_pf_arena_bytes, g_pf_cflush_bytes, g_pf_hash_bytes;
 /* HL_GLSTATS=1: one more line every 300 frames with per-frame counts (render-thread waits of guest threads, compute
@@ -396,13 +393,12 @@ static void logf_limited(int *counter, int limit, const char *fmt, ...) {
     va_start(ap, fmt);
     vprintf(fmt, ap);
     va_end(ap);
-    fflush(stdout);
 }
 
 /* P3 round 4, HL_FDLOG=1 (diagnostics): every message of the driver is kept with its time (ring of 64) and counted
  * per id; hitch_draw prints the ones that arrived during a slow draw call, nvn_gl_report the table. */
 static int g_fdlog;
-static unsigned g_fd_prim, g_fd_poly, g_fd_dclamp, g_fd_rdisc, g_fd_count;
+static unsigned g_fd_dclamp, g_fd_rdisc;
 static struct { LONG64 t; GLuint id; GLenum type, sev; char text[232]; } g_fd_ring[64];
 static unsigned g_fd_ring_n;
 static struct { GLuint id; GLenum type, sev; LONG64 n; char text[200]; } g_fd_ids[64];
@@ -418,12 +414,10 @@ static void fd_note(GLenum type, GLuint id, GLenum severity, const char *message
     }
 }
 static void APIENTRY debug_cb(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const char *message, const void *user) {
-    static int n;
     (void)source; (void)length; (void)user;
     if (g_fdlog) fd_note(type, id, severity, message);
     if (severity == 0x826B) return;                       /* notifications */
     if (type != 0x824C && !g_debug) return;               /* errors always; the rest only with HL_GLDEBUG */
-    logf_limited(&n, g_debug ? 3000 : 60, "GL debug (type %x id %u) during %s / %s: %s\n", type, id, g_cur_op, (const char *)g_hitch_rt, message);
 }
 
 /* ---------------------------------------------------------------- formats */
@@ -595,12 +589,10 @@ static void set_swizzle(GLenum tg, const uint8_t *swz) {
 }
 
 static void tex_realize(Tex *t) {
-    static int nlog, nbad;
     Fmt f;
     TexBuilder *b = &t->b;
     if (!fmt_get(b->format, &f)) {
         g_st.unknown_fmt++;
-        logf_limited(&nbad, 20, "nvn_gl: texture format 0x%x is not mapped; using RGBA8\n", b->format);
         fmt_get(0x25, &f);
     }
     { const TexFormat *tf = tex_format(b->format); if (tf && tf->sw_decode && tf->gl_sw_internal) f.internal = tf->gl_sw_internal; }
@@ -630,13 +622,6 @@ static void tex_realize(Tex *t) {
     }
     GLenum e = glGetError();
     g_st.tex_created++;
-    if (b->format >= 0x01 && b->format <= 0x0c && !(b->flags & 0x10)) {       /* candidates for a glyph cache: block-linear single-channel textures */
-        static int n1;
-        logf_limited(&n1, 12, "nvn_gl: single-channel texture %dx%dx%d format 0x%x levels %d flags 0x%x swizzle %d%d%d%d -> gl %u\n", b->width, b->height, b->depth, b->format, b->levels, b->flags,
-                     b->swz[0], b->swz[1], b->swz[2], b->swz[3], t->o.gl);
-    }
-    if (e || g_debug) logf_limited(&nlog, 80, "nvn_gl: texture target %d format 0x%x %dx%dx%d levels %d samples %d flags 0x%x -> gl %u%s (error 0x%x)\n", b->target, b->format,
-                                   b->width, b->height, b->depth, b->levels, b->samples, b->flags, t->o.gl, e ? " FAILED" : "", e);
 }
 
 /* One level (one layer / face, or all slices of a 3D level) of tightly packed texels into the GL texture. */
@@ -935,7 +920,6 @@ void nvn_front_tex_prefetch(uint32_t gen) {        /* nvn_vk_draw.c, at a batch'
         if (g_wwh_on && (g_ww_off || g_tcl_on != 1)) g_wwh_on = 0;
         if (g_wwh_on && !(g_wwh_ev = CreateEventA(NULL, FALSE, FALSE, NULL))) g_wwh_on = 0;
         if (g_wwh_on) { HANDLE h = CreateThread(NULL, 0, wwh_main, NULL, 0, NULL); if (h) CloseHandle(h); else g_wwh_on = 0; }
-        printf("nvn_gl: write-watch questions about the texture clusters %s (HL_WW_HELPER=0: on the render thread)\n", g_wwh_on ? "on a helper thread, queued at each batch's start" : "on the render thread");
     }
     for (int i = 0; i < g_wwh_n; i++) if (g_wwh[i].state != 4 && g_wwh[i].state) wwh_take(&g_wwh[i]);      /* the last batch's answers: stamped before anything else asks */
     g_wwh_n = 0;
@@ -1041,21 +1025,19 @@ static void decode_par(int nf, const void *src, int w, int h, uint8_t *dst, uint
     WaitForSingleObject(g_dec_fin, INFINITE);
     InterlockedExchange(&busy, 0);
     {   /* TEST ONLY: HL_TEXDEC_CHECK=1: each job decoded once more on this thread and compared */
-        static int chk = -1; static long jobs, bad;
+        static int chk = -1; static long bad;
         if (chk < 0) chk = getenv("HL_TEXDEC_CHECK") != NULL;
         if (chk) {
             uint8_t *ref = malloc((size_t)w * h * 4);
             tex_decode_rgba8(nf, src, w, h, ref);
-            jobs++; bad += memcmp(ref, dst, (size_t)w * h * 4) != 0;
+            bad += memcmp(ref, dst, (size_t)w * h * 4) != 0;
             free(ref);
-            if (jobs % 100 == 1 || bad == 1) printf("tex_decode: TEST: parallel decode check: %ld jobs, %ld differ from one thread's\n", jobs, bad);
         }
     }
 }
 static void tex_upload_memory(Tex *t, const Fmt *f) {
     static uint8_t *tmp;
     static size_t tmp_cap;
-    static int nlog;
     TexBuilder *b = &t->b;
     const uint8_t *src = b->packaged ? P(b->packaged) : t->mem;
     if (b->flags & 0x10) {                         /* linear: plain rows with a stride */
@@ -1077,7 +1059,6 @@ static void tex_upload_memory(Tex *t, const Fmt *f) {
             const uint8_t *p = tex_level_ptr(&L, src, l, layer);
             size_t lin = L.lvl_linear_size[l], need = lin + (tf && tf->sw_decode ? (size_t)L.lvl_w[l] * L.lvl_h[l] * 4 : 0);
             if (!b->packaged && t->limit && p + L.lvl_size[l] > t->limit) {
-                logf_limited(&nlog, 20, "nvn_gl: texture %dx%d format 0x%x level %d layer %d runs past its memory pool; not uploaded\n", b->width, b->height, b->format, l, layer);
                 return;
             }
             if (need > tmp_cap) { tmp_cap = need * 2; tmp = realloc(tmp, tmp_cap); }
@@ -1121,8 +1102,6 @@ static void tex_sync(Tex *t) {
     { HS_IN("texture upload (deswizzle, decode, glTexSubImage)", 0); tex_upload_memory(t, &f); HS_OUT(); }
     pf_add(PF_TEXUP, pf0);
     GLenum e = glGetError();
-    static int nlog;
-    if (e) logf_limited(&nlog, 20, "nvn_gl: upload of texture %dx%d format 0x%x target %d failed with GL error 0x%x\n", t->b.width, t->b.height, t->b.format, t->b.target, e);
     t->hash = h; t->uploaded = 1; t->dirty = 0;
     g_st.tex_uploads++;
 }
@@ -1156,7 +1135,6 @@ static TexObj *tex_view_obj(Tex *t, const View *v) {
     for (VNode *n = t->views; n; n = n->next) if (!memcmp(&n->e, &e, sizeof e)) return &n->o;
     VNode *n = calloc(1, sizeof *n);
     Fmt f;
-    static int nlog;
     n->e = e; n->next = t->views; t->views = n;
     if (!fmt_get(e.format, &f)) fmt_get(t->b.format, &f);
     GLenum tg = gl_target(e.target, t->b.samples);
@@ -1165,8 +1143,6 @@ static TexObj *tex_view_obj(Tex *t, const View *v) {
     glTextureView(n->o.gl, tg, t->o.gl, f.internal, (GLuint)e.lvl0, (GLuint)e.nlvl, (GLuint)e.lay0, (GLuint)e.nlay);
     GLenum err = glGetError();
     if (err) {
-        logf_limited(&nlog, 30, "nvn_gl: view (target %d format 0x%x levels %d+%d layers %d+%d) of texture (target %d format 0x%x %dx%d) refused: GL error 0x%x\n",
-                     e.target, e.format, e.lvl0, e.nlvl, e.lay0, e.nlay, t->b.target, t->b.format, t->b.width, t->b.height, err);
         glDeleteTextures(1, &n->o.gl);
         n->o.gl = t->o.gl; n->o.alias = 1;
         return &n->o;
@@ -1220,8 +1196,6 @@ static GLuint sampler_gl(const SamplerParams *p) {
         if (b[2] > mx) mx = b[2];
         float rgb = mx >= 0.5f ? 1.0f : 0.0f, al = b[3] >= 0.5f ? 1.0f : 0.0f;
         if (b[0] != rgb || b[1] != rgb || b[2] != rgb || b[3] != al) {
-            static int said;
-            if (said++ < 4) printf("nvn_gl: sampler border colour (%g, %g, %g, %g) is not usable with bindless handles: using (%g, %g, %g, %g)\n", b[0], b[1], b[2], b[3], rgb, rgb, rgb, al);
             b[0] = b[1] = b[2] = rgb; b[3] = al;
         }
         if (p->border_kind && gl_has(glSamplerParameterIiv, "glSamplerParameterIiv")) {       /* integer border colour (SetBorderColori / ui): the same four values only */
@@ -1310,7 +1284,6 @@ static void fbo_purge(GLuint tex) {
     }
 }
 static GLuint fbo_get(const FboKey *k) {
-    static int nlog;
     for (int i = 0; i < 256; i++) if (g_fbos[i].used && !memcmp(&g_fbos[i].k, k, sizeof *k)) return g_fbos[i].fbo;
     int slot = -1;
     for (int i = 0; i < 256 && slot < 0; i++) if (!g_fbos[i].used) slot = i;
@@ -1329,7 +1302,6 @@ static GLuint fbo_get(const FboKey *k) {
     g_st.fbo_made++;
     if (st != GL_FRAMEBUFFER_COMPLETE_) {
         g_st.fbo_bad++;
-        logf_limited(&nlog, 20, "nvn_gl: framebuffer incomplete (status 0x%x): %d colour targets (first gl %u), depth gl %u kind %d\n", st, k->n, k->color[0], k->depth, k->dkind);
     }
     g_fbos[slot].k = *k; g_fbos[slot].fbo = fbo; g_fbos[slot].used = 1;
     return fbo;
@@ -1357,8 +1329,7 @@ static size_t arena_put_raw(const void *p, size_t n) {
 }
 /* Offset in the streaming buffer of a copy of guest memory [addr, addr+size), made at most once per batch. */
 static size_t arena_put(uint64_t addr, uint64_t size) {
-    static int nlog;
-    if (size > ARENA_SIZE / 4) { logf_limited(&nlog, 10, "nvn_gl: buffer range of %llu bytes clamped to %llu\n", (unsigned long long)size, (unsigned long long)(ARENA_SIZE / 4)); size = ARENA_SIZE / 4; }
+    if (size > ARENA_SIZE / 4) { size = ARENA_SIZE / 4; }
     unsigned h = (unsigned)(((addr >> 4) ^ (size * 0x9E3779B1u)) * 2654435761u) >> 19;
     for (int probe = 0; probe < 8; probe++) {
         unsigned i = (h + (unsigned)probe) & 8191;
@@ -1385,10 +1356,9 @@ static int stage_of(const char *text, int len) {
 }
 /* Keeps a copy of the program text with program.buffer[n] renumbered to slots 0,1,2.. in order of appearance. */
 static void prog_add_stage(Prog *p, const char *text, int len, int serial) {
-    static int nlog;
     len = (int)strnlen(text, (size_t)len);
     int s = stage_of(text, len);
-    if (s < 0) { logf_limited(&nlog, 10, "nvn_gl: program #%d: shader text of unknown kind '%.12s'\n", serial, text); return; }
+    if (s < 0) { return; }
     Stage *st = &p->st[s];
     char *out = malloc((size_t)len + 64);
     int o = 0;
@@ -1457,7 +1427,6 @@ static int stage_ready(Prog *p, int s) {
             FILE *f = fopen(path, "wb");
             if (f) { fwrite(st->text, 1, (size_t)st->len, f); fclose(f); }
         }
-        logf_limited(&nlog, 40, "nvn_gl: program #%d %s stage REJECTED at %d (%d buffers): %s\n", p->serial, k_stage_name[s], pos, st->nbuf, (const char *)glGetString(GL_PROGRAM_ERROR_STRING_ARB_));
         return 0;
     }
     st->state = 2;
@@ -1533,7 +1502,6 @@ static void shd_init(void) {
     CreateDirectoryA(g_shd_dir, NULL);
     g_shd_drv = 0x243F6A8885A308D3ULL;
     for (int i = 0; i < 3; i++) if (v[i]) g_shd_drv = sh_hash(g_shd_drv, v[i], strlen(v[i]));
-    printf("nvn_gl: shader binaries are kept in %s (HL_SHADER_CACHE=0 turns this off)%c", g_shd_dir, 10);
     shd_workers_start();
     prec_load();
 }
@@ -1773,7 +1741,6 @@ static void pw_prog_known(const ShJob *j) {
     if (f) { fprintf(f, "%016llx\n", (unsigned long long)h); fclose(f); }
     LeaveCriticalSection(&g_shw_lock);
 }
-static LONG64 g_pw_progs_known;
 static void pw_progs_load(void) {                  /* render thread, start, only when pairs.txt was read */
     char path[260], line[64];
     snprintf(path, sizeof path, "%s/progs.txt", g_shd_dir);
@@ -1784,7 +1751,7 @@ static void pw_progs_load(void) {                  /* render thread, start, only
         unsigned long long h = 0;
         if (sscanf(line, "%llx", &h) != 1 || !h) continue;
         unsigned k = (unsigned)(h >> 20) & 16383;
-        for (int probe = 0; probe < 64; probe++, k = (k + 1) & 16383) { if (g_pw_qseen[k] == h) break; if (!g_pw_qseen[k]) { g_pw_qseen[k] = h; g_pw_progs_known++; break; } }
+        for (int probe = 0; probe < 64; probe++, k = (k + 1) & 16383) { if (g_pw_qseen[k] == h) break; if (!g_pw_qseen[k]) { g_pw_qseen[k] = h; break; } }
     }
     LeaveCriticalSection(&g_shw_lock);
     fclose(f);
@@ -1818,7 +1785,6 @@ static void pw_job(ShJob *j, GLuint pipe, GLuint empty_fs) {
             LONG64 dt = pf_now() - t0;
             InterlockedExchangeAdd64(&g_pw_ticks, dt); InterlockedIncrement64(&g_pw_warmed);
             if (dt * 125 > freq) { InterlockedIncrement64(&g_pw_cold_n); InterlockedExchange(&g_pw_cold, 1); }
-            if (g_fdlog) printf("fd-warm: %016llx %x %016llx %x mask %x kind %d %.1f ms frame %lld%c", (unsigned long long)vh, vl, 0ull, 0u, mask, j->stage, (double)dt * 1000.0 / (double)freq, (long long)g_st.frames, 10);
             glUseProgramStages(pipe, 0x20, 0);
             glDeleteProgram(cs);
         } else InterlockedIncrement64(&g_pw_missing);
@@ -1839,7 +1805,6 @@ static void pw_job(ShJob *j, GLuint pipe, GLuint empty_fs) {
         if (!freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; }
         InterlockedExchangeAdd64(&g_pw_ticks, dt); InterlockedIncrement64(&g_pw_warmed);
         if (dt * 125 > freq) { InterlockedIncrement64(&g_pw_cold_n); InterlockedExchange(&g_pw_cold, 1); }
-        if (g_fdlog) printf("fd-warm: %016llx %x %016llx %x mask %x kind %d %.1f ms frame %lld%c", (unsigned long long)vh, vl, (unsigned long long)fh, fl, mask, j->stage, (double)dt * 1000.0 / (double)freq, (long long)g_st.frames, 10);
         glUseProgramStages(pipe, 1, 0);
         glUseProgramStages(pipe, 2, 0);
         if (j->stage == 3 && !getenv("HL_NO_PAIR_LIST")) {          /* into <cache>/pairs.txt (same line format as prec_note) */
@@ -1888,7 +1853,7 @@ static void pw_gate(void) {
     if (off < 0) { const char *e = getenv("HL_PAIR_GATE"); off = (e && !strcmp(e, "0")) || !pw_mode(); }
     if (off || !g_pw_cold) return;
     if (g_shw_queued == g_shw_done || g_shw_ctx_failed) { InterlockedExchange(&g_pw_cold, 0); return; }
-    LONG64 t0 = pf_now(), last = t0, freq, start_done = g_shw_done;
+    LONG64 t0 = pf_now(), last = t0, freq;
     char title[200] = "", text[300];
     g_pw_gate_t0 = t0;
     { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; }
@@ -1900,9 +1865,6 @@ static void pw_gate(void) {
             last = pf_now();
             snprintf(text, sizeof text, "%s - preparing shaders: %lld to go", title, (long long)(g_shw_queued - g_shw_done));
             SetWindowTextA(g_hwnd, text);
-            printf("nvn_gl: preparing shaders, present held for %.0f s so far: %lld jobs to go (%lld pairs made ready, %lld of them not in the driver's cache)%c", (double)(last - t0) / (double)freq,
-                   (long long)(g_shw_queued - g_shw_done), (long long)g_pw_warmed, (long long)g_pw_cold_n, 10);
-            fflush(stdout);
         }
     }
     HS_OUT();
@@ -1910,7 +1872,6 @@ static void pw_gate(void) {
     InterlockedExchange(&g_pw_cold, 0);
     g_pw_gate_ticks += pf_now() - t0; g_pw_gates++;
     g_pw_gate_t0 = 0;
-    printf("nvn_gl: shader preparation held the present of frame %lld for %.2f s (%lld jobs)%c", (long long)g_st.frames + 1, (double)(pf_now() - t0) / (double)freq, (long long)(g_shw_done - start_done), 10);
 }
 static DWORD WINAPI shd_worker(LPVOID arg) {
     PIXELFORMATDESCRIPTOR pfd;
@@ -2061,10 +2022,8 @@ static GLuint pair_link(const char *vs, const char *fs, const char *path, int *s
     for (int i = 0; i < 2; i++) { glDetachShader(q, sh[i]); glDeleteShader(sh[i]); }
     glGetProgramiv(q, 0x8B82, &ok);
     if (!ok) {
-        static int nlog;
         char log[600] = "";
         glGetProgramInfoLog(q, sizeof log - 1, NULL, log);
-        logf_limited(&nlog, 6, "nvn_gl: pair program not linked (the pipeline is used for this pair): %s\n", log);
         glDeleteProgram(q);
         return 0;
     }
@@ -2196,7 +2155,7 @@ static void prec_note_compute(uint64_t h, size_t len) {
     if (f) { fprintf(f, "%016llx %x %016llx %x %x\n", (unsigned long long)h, (unsigned)len, 0ull, 0u, 0x10000u); fclose(f); g_prec_added++; }
 }
 /* Render thread, start: the stage program of a listed pair is loaded from its binary now, not at its first draw. */
-static LONG64 g_pre_n, g_pre_ticks;
+static LONG64 g_pre_ticks;
 static void prec_preload(int stage, uint64_t h, uint32_t len) {
     static int off = -1;
     if (off < 0) { const char *e = getenv("HL_PAIR_PRELOAD"); off = (e && !strcmp(e, "0")) || g_shc_off > 0 || getenv("HL_NO_SHADERCACHE") != NULL; }
@@ -2209,7 +2168,7 @@ static void prec_preload(int stage, uint64_t h, uint32_t len) {
     ShSrc *e = calloc(1, sizeof *e);
     e->h = h; e->len = len; e->prog = q; e->next = g_shs[h & 4095]; g_shs[h & 4095] = e;
     if (q < 65536) g_prog_src[q] = e;
-    g_pre_n++; g_shd_loaded++;
+    g_shd_loaded++;
 }
 static void prec_load(void) {                      /* render thread, once (shd_init) */
     char path[260], line[200];
@@ -2228,11 +2187,11 @@ static void prec_load(void) {                      /* render thread, once (shd_i
     }
     fclose(f);
     pw_progs_load();
-    { LARGE_INTEGER q; QueryPerformanceFrequency(&q); printf("nvn_gl: %lld programs known by their machine code (progs.txt)%c", (long long)g_pw_progs_known, 10); }
-    { LARGE_INTEGER q; QueryPerformanceFrequency(&q); printf("nvn_gl: %lld listed shader pairs queued for the workers; %lld stage binaries loaded ahead in %.0f ms%c", (long long)g_prec_loaded, (long long)g_pre_n, (double)g_pre_ticks * 1000.0 / (double)q.QuadPart, 10); }
+    { LARGE_INTEGER q; QueryPerformanceFrequency(&q); }
+    { LARGE_INTEGER q; QueryPerformanceFrequency(&q); }
 }
 static int stage_glsl(Prog *p, int s, const uint32_t *key) {
-    static int nfail, nlink;
+    static int nlink;
     Stage *st = &p->st[s];
     MxIn in;
     MxOut out;
@@ -2273,7 +2232,6 @@ static int stage_glsl(Prog *p, int s, const uint32_t *key) {
     if (!xl) {
         st->glsl_state = 2;
         g_st.glsl_fail++;
-        logf_limited(&nfail, 60, "nvn_gl: program #%d %s stage: machine code not translated: %s\n", p->serial, k_stage_name[s], out.why);
         return 0;
     }
     char *src = out.glsl;
@@ -2311,7 +2269,6 @@ static int stage_glsl(Prog *p, int s, const uint32_t *key) {
             FILE *f = fopen(path, "wb");
             if (f) { fputs(src, f); fclose(f); }
         }
-        logf_limited(&nlink, 20, "nvn_gl: program #%d %s stage: the driver refuses the translated GLSL:\n%s\n", p->serial, k_stage_name[s], log);
         glDeleteProgram(st->glsl);
         st->glsl = 0; st->glsl_state = 2;
         g_st.glsl_fail++;
@@ -2322,7 +2279,6 @@ static int stage_glsl(Prog *p, int s, const uint32_t *key) {
     st->glsl_state = 1;
     memcpy(st->glsl_key, key, sizeof st->glsl_key);
     st->glsl_cbufs = out.cbufs; st->glsl_ssbos = out.ssbos; st->glsl_dep = out.in_attr; st->glsl_tex = out.tex_units; st->glsl_alpha = out.uses_alpha; st->glsl_ssbo_w = out.ssbo_written;
-    if (out.ssbo_written) { static int nw; logf_limited(&nw, 5, "nvn_gl: program #%d %s stage writes storage buffers (mask 0x%x): results are not copied back to guest memory\n", p->serial, k_stage_name[s], out.ssbo_written); }
     if (!g_shc_off) {
         ShEnt *e = calloc(1, sizeof *e);
         e->h = h1; e->stage = s; e->code_len = st->code_len; memcpy(e->key, key, 16); e->prog = st->glsl;
@@ -2628,7 +2584,6 @@ static void drawlog_end(void) {
     if (!drawlog_now() || g_counter[1].active) return;
     glEndQuery(0x8914);
     glGetQueryObjectuiv(g_dbg_query, 0x8866, &n);
-    printf("  -> %u samples passed\n", n);
 }
 static int g_dbg_flipface;
 static struct { uint64_t addr, size; int prog, n; } g_crange[1024];       /* storage ranges written by this frame's compute dispatches */
@@ -2639,18 +2594,17 @@ static int g_dbg_noscissor, g_dbg_skipdraw = -1, g_frame_draw_index;      /* deb
 /* Audit measurement (fake audit, row "unbound or dead texture slots sample a 1x1 dummy texture"): draws whose bound
  * programs reference a texture unit (MxOut.tex_units of the translated stage) that holds the dummy texture; split by cause:
  * the game bound handle 0 to the unit / never bound it, or the handle names a texture that is gone or was never registered. */
-static long long g_dummy_draws, g_dummy_unbound, g_dummy_dead;
+static long long g_dummy_draws;
 static void count_dummy_samples(void) {
     int hit = 0;
     for (int s = 0; s < 6; s++) {
         uint32_t m = S.prog[s] ? S.prog[s]->st[s].glsl_tex : 0;
         for (int u = 0; m && u < 32; u++)
-            if ((m >> u & 1) && S.gl_tex[s][4 + u] == g_dummy_handle) { hit = 1; if (S.nvn_tex[s][u]) g_dummy_dead++; else g_dummy_unbound++; }
+            if ((m >> u & 1) && S.gl_tex[s][4 + u] == g_dummy_handle) { hit = 1; }
     }
     g_dummy_draws += hit;
 }
 static int draw_prepare(void) {
-    static int nlog;
     uint32_t ints = 0, sints = 0;
     GLuint pn_vs = 0, pn_fs = 0;                /* the pair of GLSL stage programs of this draw (prec_note) */
     int pn_empty = 0;
@@ -2675,7 +2629,6 @@ static int draw_prepare(void) {
         if (depth_only && !empty_fs) {
             static const char *const src[1] = {"#version 450\nvoid main() {}\n"};
             empty_fs = glCreateShaderProgramv(0x8B30, 1, src);
-            printf("nvn_gl: first draw with a vertex stage only (program #%d): depth-only pass, empty fragment shader %u\n", S.prog[0]->serial, empty_fs);
         }
         for (int s = 0; s < 5; s++) glDisable(k_prog_target[s]);
         GLuint pair = pair_mode() ? pair_get(S.prog[0]->st[0].glsl, depth_only ? empty_fs : S.prog[1]->st[1].glsl, depth_only ? "#version 450\nvoid main() {}\n" : NULL) : 0;
@@ -2728,8 +2681,6 @@ static int draw_prepare(void) {
     glBindProgramPipeline(0);
     if (S.alpha_func && S.alpha_func != 8) { glEnable(GL_ALPHA_TEST); glAlphaFunc(nvn_func((unsigned)S.alpha_func), S.alpha_ref); } else glDisable(GL_ALPHA_TEST);
     if (!S.prog[0] || !stage_ready(S.prog[0], 0) || !S.prog[1] || !stage_ready(S.prog[1], 1)) {
-        logf_limited(&nlog, 10, "nvn_gl: draw skipped: no usable vertex/fragment program (vertex #%d state %d, fragment #%d state %d)\n", S.prog[0] ? S.prog[0]->serial : -1,
-                     S.prog[0] ? S.prog[0]->st[0].state : -1, S.prog[1] ? S.prog[1]->serial : -1, S.prog[1] ? S.prog[1]->st[1].state : -1);
         return 0;
     }
     uint32_t storage = 0;
@@ -2795,44 +2746,26 @@ static int draw_prepare(void) {
         GLint sc[4], dfunc = 0;
         GLboolean cm[4];
         glGetFloatv(GL_VIEWPORT, vp); glGetIntegerv(GL_SCISSOR_BOX, sc); glGetBooleanv(GL_COLOR_WRITEMASK, cm); glGetIntegerv(GL_DEPTH_FUNC, &dfunc);
-        printf("draw: fbo %u (%dx%d) viewport %.0f,%.0f %.0fx%.0f scissor %d,%d %dx%d vs #%d fs #%d depth %d(func %x) stencil %d blend %d cull %d alpha %d mask %d%d%d%d\n", S.fbo, S.fbo_w, S.fbo_h,
-               vp[0], vp[1], vp[2], vp[3], sc[0], sc[1], sc[2], sc[3], S.prog[0] ? S.prog[0]->serial : -1, S.prog[1] ? S.prog[1]->serial : -1, glIsEnabled(GL_DEPTH_TEST), dfunc,
-               glIsEnabled(GL_STENCIL_TEST), glIsEnabled(GL_BLEND), glIsEnabled(GL_CULL_FACE), S.alpha_func, cm[0], cm[1], cm[2], cm[3]);
         for (int s = 0; s < 2; s++) {
-            printf("  %s buffers:", k_stage_name[s]);
-            for (int n = 0; n < 16; n++) if (S.ubo[s][n].addr) printf(" c%d=%llx+%llu", n, (unsigned long long)S.ubo[s][n].addr, (unsigned long long)S.ubo[s][n].size);
+            for (int n = 0; n < 16; n++) {}
             for (int n = 0; n < 16; n++)
                 if (S.ssbo[s][n].addr) {
                     const float *f = P(S.ssbo[s][n].addr);
-                    printf(" storage%d=%llx+%llu%s [", n, (unsigned long long)S.ssbo[s][n].addr, (unsigned long long)S.ssbo[s][n].size, S.prog[s] && (S.prog[s]->st[s].glsl_ssbos >> n & 1) ? "(used)" : "");
-                    for (unsigned k = 0; k < 16 && k * 4 < S.ssbo[s][n].size; k++) printf(" %g", f[k]);
-                    printf(" ]");
+                    for (unsigned k = 0; k < 16 && k * 4 < S.ssbo[s][n].size; k++) {}
                 }
-            printf("  textures:");
-            for (int n = 0; n < 8; n++) if (S.nvn_tex[s][n]) printf(" %d:%llx%s", n, (unsigned long long)S.nvn_tex[s][n], S.gl_tex[s][4 + n] == g_dummy_handle ? "(dummy)" : "");
-            printf("\n");
+            for (int n = 0; n < 8; n++) {}
             for (int n = 0; n < 16; n++)
                 if (S.ubo[s][n].addr && S.prog[s] && (S.prog[s]->st[s].glsl_cbufs >> (n + 3) & 1)) {
                     const float *f = P(S.ubo[s][n].addr);
-                    printf("    c%d:", n);
                     static int full = -1;              /* HL_DRAWLOG_FULL=1: every float of the buffer, not the first 24 */
                     if (full < 0) full = getenv("HL_DRAWLOG_FULL") != NULL;
-                    for (unsigned k = 0; k < (full ? 1024u : 24u) && k * 4 < S.ubo[s][n].size; k++) printf(" %g", f[k]);
-                    printf("\n");
+                    for (unsigned k = 0; k < (full ? 1024u : 24u) && k * 4 < S.ubo[s][n].size; k++) {}
                 }
             for (int n = 0; n < 8; n++) {
                 uint32_t tid = (uint32_t)S.nvn_tex[s][n] & 0xfffff;
                 Tex *t = S.tpool && tid && tid < (uint32_t)S.tpool->count ? S.tpool->e[tid].tex : NULL;
                 static uint8_t seen[0x4000];
                 if (!t) continue;
-                printf("    texture %d: id 0x%x target %d format 0x%x %dx%dx%d levels %d flags 0x%x gl %u uploaded %d rendered %d view set 0x%x format 0x%x\n", n, tid, t->b.target, t->b.format, t->b.width,
-                       t->b.height, t->b.depth, t->b.levels, t->b.flags, t->o.gl, t->uploaded, t->gpu_written, S.tpool->e[tid].view.set, S.tpool->e[tid].view.format);
-                {   uint32_t sid = (uint32_t)(S.nvn_tex[s][n] >> 20) & 0xfff;
-                    if (S.spool && sid < (uint32_t)S.spool->count) {
-                        const SamplerParams *sp = &S.spool->e[sid];
-                        printf("      sampler 0x%x: min %d mag %d wrap %d %d %d lod %g..%g border %g %g %g %g (kind %d)\n", sid, sp->min, sp->mag, sp->ws, sp->wt, sp->wr, sp->lodmin, sp->lodmax, sp->border[0], sp->border[1], sp->border[2], sp->border[3], sp->border_kind);
-                    }
-                }
                 if (tid < sizeof seen && !seen[tid] && t->o.gl && t->b.target == 1 && t->b.samples <= 1 && t->b.width <= 4096) {
                     char path[64];
                     uint8_t *px = malloc((size_t)t->b.width * t->b.height * 4);
@@ -2852,10 +2785,8 @@ static int draw_prepare(void) {
             uint32_t a = S.vattr[i];
             int stream = (int)((a >> 8) & 31);
             if (!(a & 0xff)) continue;
-            printf("  attr %d: format 0x%x stream %d offset %u stride %u buffer %llx+%llu", i, a & 0xff, stream, a >> 14, S.vstream[stream].stride, (unsigned long long)S.vbuf[stream].addr, (unsigned long long)S.vbuf[stream].size);
-            if (S.vbuf[stream].addr && S.vbuf[stream].size >= (a >> 14) + 16) { const float *f = (const float *)((const uint8_t *)P(S.vbuf[stream].addr) + (a >> 14)); printf("  first: %g %g %g %g", f[0], f[1], f[2], f[3]); }
-            { int k = S.vbuf[stream].addr ? crange_hit(S.vbuf[stream].addr, S.vbuf[stream].size) : -1; if (k >= 0) printf("  <- storage %d written by compute program #%d (%llx+%llu)", g_crange[k].n, g_crange[k].prog, (unsigned long long)g_crange[k].addr, (unsigned long long)g_crange[k].size); }
-            printf("\n");
+            if (S.vbuf[stream].addr && S.vbuf[stream].size >= (a >> 14) + 16) { const float *f = (const float *)((const uint8_t *)P(S.vbuf[stream].addr) + (a >> 14)); }
+            { int k = S.vbuf[stream].addr ? crange_hit(S.vbuf[stream].addr, S.vbuf[stream].size) : -1; }
         }
     }
     return 1;
@@ -2917,11 +2848,9 @@ static int crange_hit(uint64_t addr, uint64_t size) {
 static void mem_stats(const char *what, uint64_t addr, uint64_t size) {
     const uint8_t *p = P(addr);
     const float *f = P(addr);
-    size_t nz = 0, n = size > (8u << 20) ? (8u << 20) : (size_t)size;
-    for (size_t q = 0; q < n; q++) nz += p[q] != 0;
-    printf("    %s %llx+%llu: %zu of %zu bytes non-zero, hash %016llx, first:", what, (unsigned long long)addr, (unsigned long long)size, nz, n, (unsigned long long)mem_hash(p, n, 1));
-    for (unsigned k = 0; k < 12 && k * 4 + 4 <= size; k++) printf(" %g", f[k]);
-    printf("\n");
+    size_t n = size > (8u << 20) ? (8u << 20) : (size_t)size;
+    for (size_t q = 0; q < n; q++) {}
+    for (unsigned k = 0; k < 12 && k * 4 + 4 <= size; k++) {}
 }
 #define WMASK_BINDING 90                   /* storage block that collects which storage buffers a translated compute program wrote */
 static Tex *image_tex(int stage, int k, View *v) {            /* NVN image handle = texture ID in the texture pool (nvnDeviceGetImageHandle) */
@@ -2936,7 +2865,7 @@ static Tex *image_tex(int stage, int k, View *v) {            /* NVN image handl
 /* The GLSL program of a compute stage given as machine code (translated again when the integer-ness of a texture it samples or
  * the format of an image it loads changes); 0 when it cannot be translated or the driver refuses it. */
 static int stage_glsl_compute(Prog *p) {
-    static int nfail, nlink;
+    static int nlink;
     Stage *st = &p->st[5];
     MxIn in;
     MxOut out;
@@ -2966,7 +2895,6 @@ static int stage_glsl_compute(Prog *p) {
     if (!mx_translate(&in, &out)) {
         st->glsl_state = 2;
         g_st.glsl_fail++;
-        logf_limited(&nfail, 60, "nvn_gl: program #%d compute stage: machine code not translated: %s\n", p->serial, out.why);
         return 0;
     }
     const char *dir = getenv("HL_SHADERDUMP");
@@ -2995,7 +2923,6 @@ static int stage_glsl_compute(Prog *p) {
             FILE *f = fopen(path, "wb");
             if (f) { fputs(out.glsl, f); fclose(f); }
         }
-        logf_limited(&nlink, 20, "nvn_gl: program #%d compute stage: the driver refuses the translated GLSL:\n%s\n", p->serial, log);
         glDeleteProgram(st->glsl);
         st->glsl = 0; st->glsl_state = 2;
         g_st.glsl_fail++;
@@ -3013,7 +2940,6 @@ static int stage_glsl_compute(Prog *p) {
 }
 static GLuint g_wmask_buf;
 static void compute_bind_glsl(Prog *p) {
-    static int nlog;
     Stage *st = &p->st[5];
     pair_off();
     glBindProgramPipeline(g_pipeline);
@@ -3021,7 +2947,7 @@ static void compute_bind_glsl(Prog *p) {
     for (unsigned n = 0; n < 18; n++) {
         Range r = {0, 0};
         if (!(st->glsl_cbufs >> n & 1)) continue;
-        if (n == 0) { logf_limited(&nlog, 10, "nvn_gl: compute program #%d reads the driver's constant buffer 0 outside the storage buffer descriptors: not provided\n", p->serial); continue; }
+        if (n == 0) { continue; }
         if (n == 2) { bind_handle_table(5, GL_SHADER_STORAGE_BUFFER_, n, 0); continue; }
         if (n == 1) { r.addr = (uint64_t)(uintptr_t)(st->code + st->ctl[4]); r.size = st->ctl[3]; } else r = S.ubo[5][n - 3];
         if (r.addr && r.size) {
@@ -3034,7 +2960,7 @@ static void compute_bind_glsl(Prog *p) {
         Fmt f;
         Tex *t;
         if (!(st->glsl_images >> k & 1)) continue;
-        if (!(t = image_tex(5, k, &v))) { logf_limited(&nlog, 10, "nvn_gl: compute program #%d uses image %d but none is bound\n", p->serial, k); continue; }
+        if (!(t = image_tex(5, k, &v))) { continue; }
         tex_sync(t);
         int level = (v.set & 0x81) == 0x81 ? v.lvl0 : 0, w = (st->glsl_images_w >> k & 1) != 0;
         GLenum fmt = st->glsl_img_fmt[k] ? st->glsl_img_fmt[k] : fmt_get(t->b.format, &f) ? f.internal : 0x8058;
@@ -3049,13 +2975,12 @@ static void compute_bind_glsl(Prog *p) {
     }
 }
 static void compute_dispatch(unsigned gx, unsigned gy, unsigned gz) {
-    static int nlog;
     Prog *p = S.prog[5];
     int log = drawlog_now(), h;
     g_st.dispatches++; g_frame_dispatch++;
     for (h = 0; h < 63 && g_chist[h].serial && g_chist[h].serial != (p ? p->serial : -1); h++) {}
     g_chist[h].serial = p ? p->serial : -1; g_chist[h].calls++; g_chist[h].groups += (LONG64)gx * gy * gz;
-    if (!p) { logf_limited(&nlog, 10, "nvn_gl: DispatchCompute with no compute program bound\n"); return; }
+    if (!p) { return; }
     Stage *st = &p->st[5];
     int text = st->state == 1 || st->state == 2, glsl = 0;
     if (st->state == 4 && g_chist[h].calls <= 2) log = 1;         /* the first dispatches of every machine-code program are always described */
@@ -3066,23 +2991,19 @@ static void compute_dispatch(unsigned gx, unsigned gy, unsigned gz) {
     else if (!g_dbg_nocompute && stage_glsl_compute(p)) { glsl = 1; used = st->glsl_ssbos; written = st->glsl_ssbo_w; }
     else if (st->state == 1 || st->state == 2) { used = st->storage; written = st->storage_w; }
     if (log) {
-        printf("dispatch %lld: compute program #%d (%s) groups %u x %u x %u, storage used 0x%x written 0x%x\n", (long long)g_frame_dispatch - 1, p->serial,
-               st->state == 1 || st->state == 2 ? "assembly text" : st->code ? "machine code" : "nothing usable", gx, gy, gz, used, written);
         for (int n = 0; n < 16; n++)
             if (S.ubo[5][n].addr) {
                 const uint32_t *w = P(S.ubo[5][n].addr);
-                printf("    uniform %d %llx+%llu:", n, (unsigned long long)S.ubo[5][n].addr, (unsigned long long)S.ubo[5][n].size);
-                for (unsigned k = 0; k < 20 && k * 4 + 4 <= S.ubo[5][n].size; k++) printf(w[k] < 0x100000 ? " %u" : " %08x", w[k]);
-                printf("\n");
+                for (unsigned k = 0; k < 20 && k * 4 + 4 <= S.ubo[5][n].size; k++) {}
             }
         for (int n = 0; n < 32; n++) if (S.ssbo[5][n].addr) { char tag[40]; snprintf(tag, sizeof tag, "storage %d%s before", n, written >> n & 1 ? " (written)" : ""); mem_stats(tag, S.ssbo[5][n].addr, S.ssbo[5][n].size); }
-        for (int n = 0; n < 8; n++) if (S.nvn_tex[5][n]) printf("    texture %d: %llx\n", n, (unsigned long long)S.nvn_tex[5][n]);
-        for (int n = 0; n < 8; n++) if (S.nvn_img[5][n]) printf("    image %d: %llx\n", n, (unsigned long long)S.nvn_img[5][n]);
+        for (int n = 0; n < 8; n++) {}
+        for (int n = 0; n < 8; n++) {}
     }
     for (int n = 0; n < 32; n++)
         if ((written >> n & 1) && S.ssbo[5][n].addr && g_ncrange < 1024) { g_crange[g_ncrange].addr = S.ssbo[5][n].addr; g_crange[g_ncrange].size = S.ssbo[5][n].size; g_crange[g_ncrange].prog = p->serial; g_crange[g_ncrange++].n = n; }
     if (g_dbg_nocompute) return;
-    if (!text && !glsl) { logf_limited(&nlog, 20, "nvn_gl: DispatchCompute skipped: compute program #%d cannot be used (state %d, machine code %d bytes)\n", p->serial, st->state, st->code_len); g_st.dispatch_skipped++; return; }
+    if (!text && !glsl) { g_st.dispatch_skipped++; return; }
     if (!gx || !gy || !gz) return;
     /* storage buffers: read-only ones are streamed like any other buffer (unless an earlier dispatch wrote them and they are still
      * held in GL); written ones get a GL buffer of their own (see compute_flush) */
@@ -3134,7 +3055,6 @@ static void compute_dispatch(unsigned gx, unsigned gy, unsigned gz) {
             uint32_t wm = 0;
             glGetNamedBufferSubData(g_wmask_buf, 0, 4, &wm);
             written &= wm;
-            if (log) printf("    storage buffers written by this dispatch: 0x%x\n", wm);
         }
         for (int n = 0; n < 32; n++) if ((written >> n & 1) && held[n]) held[n]->dirty = 1;
         if (log) {
@@ -3230,10 +3150,10 @@ static int g_draw_tag, g_dt_idx;                 /* render thread */
 volatile LONG g_drawtag_next;                    /* game thread: the fight frame the next submission belongs to, 0 = not tagged */
 static void *dt_host(uint64_t a) { return P(a); }
 static int drawtag_env(void) { static int on = -1; if (on < 0) on = getenv("HL_DRAWTAG") != NULL; return on; }
-static void job_drawtag(void *arg) { int n = *(int *)arg; if (g_draw_tag != n) { g_draw_tag = n; g_dt_idx = 0; printf("DT begin: the commands of fight frame %d (%s)\n", n, g_vk ? "Vulkan" : "OpenGL"); } }
+static void job_drawtag(void *arg) { int n = *(int *)arg; if (g_draw_tag != n) { g_draw_tag = n; g_dt_idx = 0; } }
 int nvn_front_draw_tag(void) { return g_draw_tag; }
 int nvn_front_draw_tag_next(void) { return g_dt_idx++; }
-void nvn_front_draw_tag_clear(void) { if (g_draw_tag) { printf("DT end: fight frame %d, %d draw commands\n", g_draw_tag, g_dt_idx); g_draw_tag = 0; } }
+void nvn_front_draw_tag_clear(void) { if (g_draw_tag) { g_draw_tag = 0; } }
 /* Debug aid HL_DRAWSHOT=<frame>: the colour target after every draw of that frame, as draw_<n>.bmp. */
 static void draw_shot(void) {
     static int want = -2;
@@ -3244,7 +3164,7 @@ static void draw_shot(void) {
     {   /* HL_DRAWSHOT_BOX=x,y,w,h (in 1920x1080 picture coordinates): no files; one line per draw that CHANGED the mean
          * colour of that box of its colour target (finds the draws that paint a given place of the screen) */
         static int box[4] = {-1, 0, 0, 0};
-        static unsigned last_fbo; static double last[4];
+        static double last[4];
         if (box[0] == -1) { const char *e = getenv("HL_DRAWSHOT_BOX"); box[0] = -2; if (e && sscanf(e, "%d,%d,%d,%d", &box[0], &box[1], &box[2], &box[3]) != 4) box[0] = -2; }
         if (box[0] >= 0) {
             int x = box[0] * S.fbo_w / 1920, y = box[1] * S.fbo_h / 1080, w = box[2] * S.fbo_w / 1920, h = box[3] * S.fbo_h / 1080;
@@ -3257,9 +3177,7 @@ static void draw_shot(void) {
             for (int i = 0; i < w * h; i++) for (int k = 0; k < 4; k++) m[k] += px[i * 4 + k];
             for (int k = 0; k < 4; k++) m[k] /= (double)(w * h);
             free(px);
-            if (last_fbo != S.fbo || m[0] != last[0] || m[1] != last[1] || m[2] != last[2] || m[3] != last[3])
-                printf("  BOX: draw %d (DT %d) fbo %u (%dx%d): mean RGBA of the box %.2f %.2f %.2f %.2f%s\n", g_frame_draw_index - 1, g_dt_idx - 1, S.fbo, S.fbo_w, S.fbo_h, m[0], m[1], m[2], m[3], last_fbo != S.fbo ? "  (first draw seen on this target)" : "  CHANGED");
-            last_fbo = S.fbo; memcpy(last, m, sizeof last);
+            memcpy(last, m, sizeof last);
             return;
         }
     }
@@ -3302,38 +3220,23 @@ static void first_draw_warm(void) {
 /* HL_HITCH: a draw call that took more than 4 ms, and whether it was the first draw with this pair of programs. */
 static void hitch_draw(LONG64 t0) {
     static uint64_t seen[1 << 16];
-    static LONG64 freq, n_first, n_first_slow, n_old_slow;
-    static double ms_first, ms_old;
+    static LONG64 freq;
     if (!freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; }
     double ms = (double)(pf_now() - t0) * 1000.0 / (double)freq;
     uint64_t pair = ((uint64_t)g_gs_last_prog[0] << 32) | g_gs_last_prog[1] | 1ull << 63;
     unsigned h = (unsigned)((pair * 0x9E3779B97F4A7C15ULL) >> 48);
-    int first = 1;
-    for (int probe = 0; probe < 64; probe++, h = (h + 1) & 0xffff) { if (seen[h] == pair) { first = 0; break; } if (!seen[h]) { seen[h] = pair; break; } }
-    n_first += first;
+    for (int probe = 0; probe < 64; probe++, h = (h + 1) & 0xffff) { if (seen[h] == pair) { break; } if (!seen[h]) { seen[h] = pair; break; } }
     if (ms < 4.0) return;
-    if (first) { n_first_slow++; ms_first += ms; } else { n_old_slow++; ms_old += ms; }
     if (g_fdlog) {
-        int any = 0;
-        uint32_t mask = 0;
-        ShSrc *a = g_gs_last_prog[0] < 65536 ? g_prog_src[g_gs_last_prog[0]] : NULL, *b = g_gs_last_prog[1] < 65536 ? g_prog_src[g_gs_last_prog[1]] : NULL;
-        for (int i = 0; i < 16; i++) mask |= (uint32_t)(S.attr_enabled[i] != 0) << i;
-        printf("fd-slow: %016llx %x %016llx %x mask %x (enabled %x) %.1f ms frame %lld %s%c", (unsigned long long)(a ? a->h : 0), a ? (unsigned)a->len : 0, (unsigned long long)(b ? b->h : 0), b ? (unsigned)b->len : 0,
-               S.prog[0] ? mask & S.prog[0]->st[0].glsl_dep : 0, mask, ms, (long long)g_st.frames + 1, first ? "first" : "later", 10);
-        {   int nc = 0; for (int i = 0; i < 8; i++) nc += S.color[i] != NULL;
-            printf("fd-state: prim %u count %u poly %x depth clamp %u discard %u sample shading %d alpha %d func %d ms %02x %02x %02x %02x %02x %02x colour targets %d (format %x) %dx%d ds %llx dep %x key ints %x texint %x %x nattr %d%c",
-                   g_fd_prim, g_fd_count, g_fd_poly, g_fd_dclamp, g_fd_rdisc, S.sample_shading, S.prog[1] ? S.prog[1]->st[1].glsl_alpha : -1, S.alpha_func, S.ms[0], S.ms[1], S.ms[2], S.ms[3], S.ms[4], S.ms[5], nc,
-                   S.color0 ? S.color0->b.format : 0, S.fbo_w, S.fbo_h, (unsigned long long)S.ds, S.prog[0] ? S.prog[0]->st[0].glsl_dep : 0, S.prog[0] ? S.prog[0]->st[0].glsl_key[0] : 0, S.tex_int[0], S.tex_int[1], S.nattr, 10); }
-        for (unsigned i = 0; i < 64; i++) if (g_fd_ring[i].t >= t0 && g_fd_ring[i].text[0]) { any++; printf("fdlog: frame %lld draw %.1f ms: id %u type %x severity %x: %s%c", (long long)g_st.frames + 1, ms, g_fd_ring[i].id, g_fd_ring[i].type, g_fd_ring[i].sev, g_fd_ring[i].text, 10); }
-        if (!any) printf("fdlog: frame %lld draw %.1f ms: NO driver message during this draw call%c", (long long)g_st.frames + 1, ms, 10);
+        for (int i = 0; i < 16; i++) {}
+        {   for (int i = 0; i < 8; i++) {}
+            }
+        for (unsigned i = 0; i < 64; i++) if (g_fd_ring[i].t >= t0 && g_fd_ring[i].text[0]) { }
     }
-    printf("hitch-draw: frame %lld %.1f ms, programs vs %u fs %u, %s | so far: %lld pairs, slow first draws %lld (%.0f ms), slow later draws %lld (%.0f ms)%c", (long long)g_st.frames + 1, ms, g_gs_last_prog[0],
-           g_gs_last_prog[1], first ? "FIRST draw with this pair" : "pair drawn before", (long long)n_first, (long long)n_first_slow, ms_first, (long long)n_old_slow, ms_old, 10);
 }
 static void exec(const Cmd *m, int depth) {
     const uint8_t *blob = BLOB(m);
     const uint64_t *a = m->a;
-    g_cur_op = k_op_name[m->op < OP_COUNT ? m->op : 0];
     if (g_cbuf_live && (m->op == OP_COPY_BUF_TEX || m->op == OP_COPY_BUF_BUF || m->op == OP_UPDATE_UBO || m->op == OP_CLEAR_BUF || m->op == OP_COPY_TEX_BUF)) compute_flush();
     switch (m->op) {
     case OP_TEXPOOL: S.tpool = P(a[0]); break;
@@ -3412,7 +3315,6 @@ static void exec(const Cmd *m, int depth) {
         if (b[0] & 3) { glEnable(GL_CULL_FACE); glCullFace(face[b[0] & 3]); } else glDisable(GL_CULL_FACE);
         glFrontFace((b[1] != 0) != (g_dbg_flipface != 0) ? GL_CCW : GL_CW);       /* see the note on winding at nvn_prim */
         glPolygonMode(GL_FRONT_AND_BACK, GL_POINT + (b[2] < 3 ? b[2] : 2));
-        g_fd_poly = b[0] | (unsigned)b[2] << 8;
         if (b[3] & 1) glEnable(GL_POLYGON_OFFSET_POINT); else glDisable(GL_POLYGON_OFFSET_POINT);
         if (b[3] & 2) glEnable(GL_POLYGON_OFFSET_LINE); else glDisable(GL_POLYGON_OFFSET_LINE);
         if (b[3] & 4) glEnable(GL_POLYGON_OFFSET_FILL); else glDisable(GL_POLYGON_OFFSET_FILL);
@@ -3505,11 +3407,10 @@ static void exec(const Cmd *m, int depth) {
         pf_add(PF_PREP, pf0);
         if (g_draw_tag) dt_line("gl", g_draw_tag, g_dt_idx++, ok, (unsigned)a[0], -1, (int)a[2], 0, (long long)a[1], (unsigned)a[3], (unsigned)a[4], S.prog, S.nattr, S.vattr, S.vbuf, (const uint32_t *)S.vstream, S.ubo, S.ssbo, dt_host);
         if (!ok) { g_st.draws_skipped++; g_frame_skipped++; break; }
-        if (drawlog_now()) printf("  DrawArrays mode %d first %d count %d base instance %d instances %d%c", (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], 10);
+        if (drawlog_now()) {}
         drawlog_begin();
         first_draw_warm();
         pf0 = pf_now();
-        g_fd_prim = (unsigned)a[0]; g_fd_count = (unsigned)a[2];
         { HS_IN("draw call (driver)", 0); glDrawArraysInstancedBaseInstance(nvn_prim((unsigned)a[0]), (GLint)a[1], (GLsizei)a[2], (GLsizei)a[4], (GLuint)a[3]); HS_OUT(); }
         pf_add(PF_DRAWCALL, pf0);
         if (g_hitch_ms) hitch_draw(pf0);
@@ -3530,12 +3431,11 @@ static void exec(const Cmd *m, int depth) {
         size_t off = arena_put(a[3], (uint64_t)count << t);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER_, g_arena);
         pf_add(PF_PREP, pf0);
-        if (drawlog_now()) printf("  DrawElements mode %d type %d count %d base vertex %d base instance %d instances %d%c", (int)a[0], (int)t, count, (int)a[4], (int)a[5], (int)a[6], 10);
+        if (drawlog_now()) {}
         if (getenv("HL_DRAWSHOT_CLEAR") && getenv("HL_DRAWSHOT") && g_st.frames == atoi(getenv("HL_DRAWSHOT"))) { glDisable(GL_SCISSOR_TEST); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT); glEnable(GL_SCISSOR_TEST); }
         drawlog_begin();
         first_draw_warm();
         pf0 = pf_now();
-        g_fd_prim = (unsigned)a[0]; g_fd_count = (unsigned)count;
         { HS_IN("draw call (driver)", 0); glDrawElementsInstancedBaseVertexBaseInstance(nvn_prim((unsigned)a[0]), count, itype[t], (const void *)off, (GLsizei)a[6], (GLint)a[4], (GLuint)a[5]); HS_OUT(); }
         pf_add(PF_DRAWCALL, pf0);
         if (g_hitch_ms) hitch_draw(pf0);
@@ -3565,9 +3465,6 @@ static void exec(const Cmd *m, int depth) {
                 size_t nz = 0, bytes = (size_t)r[3] * (size_t)r[4] * f.bpb / (size_t)(f.bw * f.bh);
                 for (size_t q = 0; q < bytes; q++) nz += ((const uint8_t *)P(a[0]))[q] != 0;
                 seen[nseen].fmt = t->b.format; seen[nseen].w = t->b.width; seen[nseen++].h = t->b.height;
-                printf("nvn_gl: CopyBufferToTexture into %dx%dx%d format 0x%x target %d levels %d flags 0x%x swizzle %d%d%d%d: region %d,%d,%d %dx%dx%d level %d layer %d, row stride %lld, %zu of %zu source bytes non-zero\n",
-                       t->b.width, t->b.height, t->b.depth, t->b.format, t->b.target, t->b.levels, t->b.flags, t->b.swz[0], t->b.swz[1], t->b.swz[2], t->b.swz[3],
-                       r[0], r[1], r[2], r[3], r[4], r[5], level, layer, (long long)a[5], nz, bytes);     /* PR #14 (xtlg511): the command's own row stride */
             }
         }
         /* PR #14 (xtlg511): the strides of the command buffer that recorded this copy (a5 / a6), not the running S state */
@@ -3737,22 +3634,20 @@ static void exec(const Cmd *m, int depth) {
     case OP_WAITSYNC: { SyncObj *o = P(a[0]); if (o && o->s && !o->dead) glWaitSync(o->s, 0, 0xFFFFFFFFFFFFFFFFull); break; }
     case OP_EVENT_SIGNAL: event_signal_at(a[0], (int)a[1], (uint32_t)a[4]); break;
     case OP_EVENT_WAIT: {                      /* the queue stops until the event's value equals (mode 0) or has reached (mode 1, wrapping) the value */
-        static int nlog;
         uint32_t want = (uint32_t)a[2];
         DWORD t0 = GetTickCount();
         while (a[0]) {
             uint32_t v = rd32(a[0]);
             if (a[1] == 0 ? v == want : (int32_t)(v - want) >= 0) break;
-            if (GetTickCount() - t0 > 5000) { logf_limited(&nlog, 10, "nvn_gl: WaitEvent: the event at %llx still holds %u after 5 s (waiting for %s %u); continuing\n", (unsigned long long)a[0], v, a[1] ? ">=" : "==", want); break; }
+            if (GetTickCount() - t0 > 5000) { break; }
             Sleep(0);
         }
         break;
     }
     case OP_DRAW_TEXTURE: {                    /* nvn_c4.c: glDrawTextureNV with the depth, stencil and depth bounds tests off */
         GLuint tex = 0, smp = 0;
-        static int nlog;
         if (!S.have_fbo || S.render_off) break;
-        if (!resolve_names(S.tpool, S.spool, a[0], &tex, &smp)) { logf_limited(&nlog, 20, "nvn_gl: DrawTexture with handle 0x%llx: no such texture in the bound texture pool; nothing to draw\n", (unsigned long long)a[0]); break; }
+        if (!resolve_names(S.tpool, S.spool, a[0], &tex, &smp)) { break; }
         if (!nvn_c4_draw_texture_gl(tex, smp, (const NvnC4DrawTexture *)blob, S.alpha_func, S.alpha_ref)) {
             printf("nvn: stopping: nvnCommandBufferDrawTexture with a texture view that is not 2D or rectangle: what the GPU does is not established\n");
             fflush(stdout);
@@ -3782,16 +3677,14 @@ static void exec(const Cmd *m, int depth) {
         break;
     }
     if (g_debug) {
-        static int nlog;
         GLenum e = glGetError();
-        if (e) { g_st.gl_errors++; logf_limited(&nlog, 60, "nvn_gl: GL error 0x%x after %s\n", e, g_cur_op); }
+        if (e) { g_st.gl_errors++; }
     }
 }
 static void replay(uint64_t handle, int depth) {
     size_t len = 0;
     uint8_t *data = list_lookup(handle, &len);
-    static int nlog;
-    if (!data) { g_st.stale++; logf_limited(&nlog, 10, "nvn_gl: command handle %llx is unknown or expired\n", (unsigned long long)handle); return; }
+    if (!data) { g_st.stale++; return; }
     for (size_t off = 0; off + sizeof(Cmd) <= len;) {
         const Cmd *m = (const Cmd *)(data + off);
         if (m->size < sizeof(Cmd)) break;
@@ -3803,16 +3696,14 @@ static void replay(uint64_t handle, int depth) {
 /* ---------------------------------------------------------------- render-thread jobs */
 static void job_submit(void *arg) {
     SubmitJob *j = arg;
-    static int nlog;
     g_serial++; g_batch_serial++;
     g_arena_gen++;                               /* guest memory may have changed since the last batch */
     LONG64 pf0 = pf_now();
     for (int i = 0; i < j->count; i++) replay(j->handles[i], 0);
     compute_flush();                             /* the guest may read what compute wrote as soon as the batch has been submitted */
     pf_add(PF_SUBMIT, pf0);
-    g_cur_op = "";
     GLenum e = glGetError();
-    if (e) { g_st.gl_errors++; logf_limited(&nlog, 30, "nvn_gl: GL error 0x%x in submitted batch %lld\n", e, (long long)g_st.submits); while (glGetError()) {} }
+    if (e) { g_st.gl_errors++; while (glGetError()) {} }
     g_st.submits++;
 }
 
@@ -3836,8 +3727,6 @@ static void save_bmp(const char *path, Tex *t) {
     for (int y = h - 1; y >= 0; y--) { fwrite(px + (size_t)y * w * 3, 1, (size_t)w * 3, f); fwrite(pad, 1, row - (uint32_t)w * 3, f); }   /* GL row 0 is the top row */
     fclose(f);
     free(px);
-    printf("nvn_gl: saved %s (%dx%d)\n", path, w, h);
-    fflush(stdout);
 }
 
 /* Frame times (present to present) of the last 300 frames and CPU time per thread, printed with the frame-rate line. */
@@ -3881,16 +3770,13 @@ static void pf_threads(double frames) {
         }
         if (d) closedir(d);
         rpt_begin();
-        printf("nvn_perf: cpu ms/frame by thread (all %.1f):", total);
         for (int k = 0; k < 12; k++) {
             int best = -1;
             for (int i = 0; i < n; i++) if (top[i].ms > 0.05 && (best < 0 || top[i].ms > top[best].ms)) best = i;
             if (best < 0) break;
             const char *name = top[best].tid == g_render_tid ? "render(host)" : top[best].tid == g_pf_main_tid ? "main" : guest_thread_name_of(top[best].tid);
-            printf(" %s[%lu] %.1f", name && *name ? name : "host", (unsigned long)top[best].tid, top[best].ms);
             top[best].ms = 0;
         }
-        printf("\n");
         rpt_end();
         return;
     }
@@ -3920,16 +3806,13 @@ static void pf_threads(double frames) {
     }
     CloseHandle(snap);
     rpt_begin();
-    printf("nvn_perf: cpu ms/frame by thread (all %.1f):", total);
     for (int k = 0; k < 10; k++) {
         int best = -1;
         for (int i = 0; i < n; i++) if (top[i].ms > 0.05 && (best < 0 || top[i].ms > top[best].ms)) best = i;
         if (best < 0) break;
         const char *name = top[best].tid == g_render_tid ? "render(host)" : top[best].tid == g_pf_main_tid ? "main" : guest_thread_name_of(top[best].tid);
-        printf(" %s[%lu] %.1f", name ? name : "host", (unsigned long)top[best].tid, top[best].ms);
         top[best].ms = 0;
     }
-    printf("\n");
     rpt_end();
 }
 static DWORD WINAPI pf_threads_thread(LPVOID arg) { for (;;) { WaitForSingleObject((HANDLE)arg, INFINITE); pf_threads(300.0); } }
@@ -3950,43 +3833,26 @@ static void pf_frame_mark(LONG64 frame) {
     if (g_joblog_frame > 0 && frame == g_joblog_frame + g_joblog_frames) joblog_print();      /* HL_JOBLOG */
     if (frame % 300) return;
     rpt_begin();
-    double ft[300], sum = 0;
+    double ft[300];
     memcpy(ft, g_pf_ft, sizeof ft);
     qsort(ft, 300, sizeof ft[0], pf_cmp_d);
-    for (int i = 0; i < 300; i++) sum += ft[i];
-    printf("nvn_perf: frames %lld..%lld frame time ms: avg %.2f min %.2f median %.2f p99 %.2f max %.2f | fps avg %.1f, 1%% low %.1f\n", (long long)frame - 300, (long long)frame,
-           sum / 300, ft[0], ft[150], ft[296], ft[299], sum > 0 ? 300000.0 / sum : 0.0, ft[296] > 0 ? 1000.0 / ft[296] : 0.0);
-    printf("nvn_perf: ms/frame (calls/frame):");
+    for (int i = 0; i < 300; i++) {}
     for (int k = 0; k < PF_N; k++) {
         LONG64 t = g_pf[k], c = g_pfn[k];
-        printf(" %s %.2f (%.1f)", k_pf_name[k], (double)(t - snap[k]) * 1000.0 / (double)freq / 300.0, (double)(c - snapn[k]) / 300.0);
         snap[k] = t; snapn[k] = c;
     }
-    printf(" | MB/frame: streamed %.2f, read back %.2f, hashed %.2f\n", (double)(g_pf_arena_bytes - b0[0]) / 300.0 / 1048576.0, (double)(g_pf_cflush_bytes - b0[1]) / 300.0 / 1048576.0,
-           (double)(g_pf_hash_bytes - b0[2]) / 300.0 / 1048576.0);
     b0[0] = g_pf_arena_bytes; b0[1] = g_pf_cflush_bytes; b0[2] = g_pf_hash_bytes;
     {   /* finding 138: the waits of wait-submit / wait-present / wait-other by kind */
         static LONG64 l[JW_N][7];
-        static const char *const sw[5] = {"SyncWait on the window texture's sync", "SyncWait signalled when the job ran", "SyncWait that waited for the GPU", "SyncWait timed out", "SyncWait never fenced"};
-        double ms = 1000.0 / (double)freq / 300.0;
-        printf("nvn_jobwait: frames %lld..%lld per frame, the game's threads blocked in render-thread jobs (ms = queued behind the jobs posted before + ran + woke):", (long long)frame - 300, (long long)frame);
         for (int k = 0; k < JW_N; k++) {
             LONG64 d[7];
             for (int i = 0; i < 7; i++) { d[i] = g_jw[k][i] - l[k][i]; l[k][i] += d[i]; }
             if (!d[0]) continue;
             void (*fn)(void *) = g_jw_fn[k];
-            const char *name = k < 5 ? sw[k] : fn == g_rb->finish ? "Finish" : fn == g_rb->read_texels ? "ReadTexels" : fn == g_rb->write_texels ? "WriteTexels" : fn == job_nop ? "barrier (queue empty)" :
-                               fn == g_rb->housekeeping ? "housekeeping (ApplyDeferredFinalizes)" : fn == g_rb->sync_drop ? "Sync finalize" : fn == g_rb->reset_status ? "QueueGetError" : fn == g_rb->server_wait ? "QueueWaitSync" :
-                               fn == g_rb->submit ? "SubmitCommands (waited)" : fn == g_rb->present ? "PresentTexture (waited)" : fn == g_rb->sample_grid ? "sample locations grid" : "other";
-            printf(" | %s%s %.2f calls %.2f ms = %.2f + %.2f + %.2f; posted during a replay %.2f, submissions queued ahead %.2f, presents ahead %.2f", name, k == JW_N - 1 ? " (and more)" : "", (double)d[0] / 300.0,
-                   (double)(d[1] + d[2] + d[3]) * ms, (double)d[1] * ms, (double)d[2] * ms, (double)d[3] * ms, (double)d[4] / 300.0, (double)d[5] / 300.0, (double)d[6] / 300.0);
-            if (!strcmp(name, "other")) printf(" (job %p)", (void *)(uintptr_t)fn);
         }
         static LONG64 lf[12];
         LONG64 f[12];
         for (int i = 0; i < 12; i++) { f[i] = g_fs[i] - lf[i]; lf[i] += f[i]; }
-        printf(" || answered on the game's thread (HL_FASTSYNC=%d): SyncWait window %.2f, SyncWait finished %.2f, QueueWaitSync never fenced %.2f, finished %.2f; SyncWait on a fence run but not finished, waited for there %.2f (%.2f ms), polls with timeout 0 answered there %.2f | jobs all the same: SyncWait on a fence not run yet %.2f, run but not finished %.2f (by then the jobs posted before it had run, or the render thread was idle), with a timeout under 1 s %.2f, other %.2f, QueueWaitSync %.2f\n",
-               g_fastsync > 0, (double)f[0] / 300.0, (double)f[1] / 300.0, (double)f[2] / 300.0, (double)f[3] / 300.0, (double)f[8] / 300.0, (double)f[9] * ms, (double)f[11] / 300.0, (double)f[4] / 300.0, (double)f[5] / 300.0, (double)f[10] / 300.0, (double)f[6] / 300.0, (double)f[7] / 300.0);
     }
     {
         static int on = -1;
@@ -3997,9 +3863,6 @@ static void pf_frame_mark(LONG64 frame) {
                             g_st.handles, g_shc_compiled, g_shd_loaded, g_shc_hit, g_pfn[PF_CFLUSH], g_pfn[PF_WAIT_SUBMIT] + g_pfn[PF_WAIT_PRESENT] + g_pfn[PF_WAIT_OTHER]};
             double d[16];
             for (int k = 0; k < 16; k++) { d[k] = (double)(v[k] - z[k]) / 300.0; z[k] = v[k]; }
-            printf("nvn_glstats: per frame: guest waits for the render thread %.1f | compute read-backs (glGetNamedBufferSubData) %.1f | created: textures %.3f, uploads %.3f, framebuffers %.3f, views %.3f, bindless handles %.3f | "
-                   "shader stages: built %.3f (from disk %.3f), reused %.3f | draws %.1f: same two programs as the previous draw %.1f; vertex attribute formats set %.1f, unchanged since last set %.1f; vertex buffer binds %.1f; uniform/constant buffer binds %.1f\n",
-                   d[15], d[14], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[0], d[1], d[2], d[3], d[4], d[5]);
         }
     }
     rpt_end();                                   /* before the helper thread prints its line (below), as before */
@@ -4055,7 +3918,7 @@ static void joblog_print_from(LONG64 from, LONG64 to) {     /* the events from..
     static LONG64 freq;
     if (!freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; }
     static char taken[JL_MAX];
-    int n = g_jl_slow_ms || g_jl_n > JL_MAX ? JL_MAX : (int)g_jl_n, shown = 0;
+    int n = g_jl_slow_ms || g_jl_n > JL_MAX ? JL_MAX : (int)g_jl_n;
     LONG64 t0 = to;
     for (int i = 0; i < n; i++) { taken[i] = !g_jl[i].ev || g_jl[i].t < from || g_jl[i].t > to; if (!taken[i] && g_jl[i].t < t0) t0 = g_jl[i].t; }
     rpt_begin();                                       /* [Recomps#1] the 8,192 events were ~30,000 writes: a 1.4 s stall at 120 fps */
@@ -4063,13 +3926,8 @@ static void joblog_print_from(LONG64 from, LONG64 to) {     /* the events from..
         int b = -1;
         for (int i = 0; i < n; i++) if (!taken[i] && (b < 0 || g_jl[i].t < g_jl[b].t)) b = i;
         if (b < 0) break;
-        taken[b] = 1; shown++;
-        printf("joblog: frame %lld t=%8.3f ms thread %5lu %-8s %s", (long long)g_jl[b].frame, (double)(g_jl[b].t - t0) * 1000.0 / (double)freq, g_jl[b].tid, g_jl[b].ev, g_jl[b].name);
-        if (g_jl[b].obj) printf(" (sync %p)", g_jl[b].obj);
-        if (!strcmp(g_jl[b].name, "other")) printf(" (job %p)", (void *)(uintptr_t)g_jl[b].fn);
-        printf("\n");
+        taken[b] = 1;
     }
-    printf("joblog: %d events\n", shown);
     rpt_end();
 }
 static void joblog_print(void) { if (!g_jl_slow_ms) joblog_print_from(0, 0x7fffffffffffffffll); }      /* render thread, at the frame mark after the window */
@@ -4079,7 +3937,6 @@ static void joblog_slow(LONG64 t0, LONG64 now) {      /* game thread: its wait f
     if (g_joblog_cur < g_jl_slow_from || (now - t0) * 1000 < (LONG64)g_jl_slow_ms * freq || InterlockedDecrement(&g_jl_slow_left) < 0) return;
     static volatile LONG busy;
     while (InterlockedExchange(&busy, 1)) Sleep(0);
-    printf("joblog: a game thread (%lu) was blocked %.2f ms in a job: the jobs of the last 25 ms\n", (unsigned long)GetCurrentThreadId(), (double)(now - t0) * 1000.0 / (double)freq);
     joblog_print_from(now - freq / 40, now);
     InterlockedExchange(&busy, 0);
 }
@@ -4107,7 +3964,7 @@ static void job_present(void *arg) {
         if (g_drawlog_frame >= 0 && frame == g_drawlog_frame + 1) save_bmp("frame_drawlog.bmp", t);      /* the frame the draw log describes */
         { int step = nvn_front_take_step_shot(); if (step) { char path[300]; const char *dir = getenv("HL_SHOT_DIR"); snprintf(path, sizeof path, "%s%sstep_%03d.bmp", dir ? dir : "", dir ? "/" : "", step - 1); save_bmp(path, t); } }
         nvn_front_draw_tag_clear();
-        if (j->shot_fight) { char path[300]; const char *dir = getenv("HL_SHOT_DIR"); snprintf(path, sizeof path, "%s%sfight_%05d.bmp", dir ? dir : "", dir ? "/" : "", j->shot_fight); save_bmp(path, t); printf("shot: fight frame %d saved at presented frame %lld (OpenGL)\n", j->shot_fight, (long long)frame); }
+        if (j->shot_fight) { char path[300]; const char *dir = getenv("HL_SHOT_DIR"); snprintf(path, sizeof path, "%s%sfight_%05d.bmp", dir ? dir : "", dir ? "/" : "", j->shot_fight); save_bmp(path, t); }
         if (frame == shot || (every > 0 && frame >= shot_from && frame % every == 0)) {
             char path[300];
             const char *dir = getenv("HL_SHOT_DIR");                /* default: the current directory */
@@ -4145,19 +4002,10 @@ static void job_present(void *arg) {
     glBindFramebuffer(GL_FRAMEBUFFER_, S.have_fbo ? S.fbo : 0);
     g_st.frames = frame;
     if (frame <= 3 || frame % 600 == 0 || g_frame_draws != 0 && g_logn < 40 && (g_logn++, 1))
-        printf("nvn_gl: frame %lld: %lld draws (%lld skipped), %lld clears | totals: %lld lists, %lld textures, %lld uploads (%lld MB), %lld programs ok, %lld rejected, %lld GL errors\n",
-               (long long)frame, (long long)g_frame_draws, (long long)g_frame_skipped, (long long)g_frame_clears, (long long)g_st.lists, (long long)g_st.tex_created,
-               (long long)g_st.tex_uploads, (long long)(g_st.tex_bytes >> 20), (long long)g_st.prog_ok, (long long)g_st.prog_fail, (long long)g_st.gl_errors);
-    fflush(stdout);
+        {}
     {   /* frame rate over the last 300 presented frames */
-        static ULONGLONG t0;
-        static LONG64 d0, c0;
         if (frame % 300 == 0) {
-            ULONGLONG now = GetTickCount64();
-            if (t0 && now > t0) printf("nvn_gl: frames %lld..%lld: %.1f fps, %lld draws and %lld dispatches per frame\n", (long long)frame - 300, (long long)frame, 300000.0 / (double)(now - t0),
-                                       (long long)(g_st.draws - d0) / 300, (long long)(g_st.dispatches - c0) / 300);
-            t0 = now; d0 = g_st.draws; c0 = g_st.dispatches;
-            if (frame % 3000 == 0 || g_dummy_draws) { static long long last = -1; if (g_dummy_draws != last) { last = g_dummy_draws; printf("nvn_gl: dummy texture: %lld of %lld draws reference a unit that holds it (%lld units unbound, %lld units with a dead or unknown handle)\n", g_dummy_draws, (long long)g_st.draws, g_dummy_unbound, g_dummy_dead); } }
+            if (frame % 3000 == 0 || g_dummy_draws) { static long long last = -1; if (g_dummy_draws != last) { last = g_dummy_draws; } }
         }
     }
     g_prev_frame_draws = g_frame_draws;
@@ -4173,7 +4021,6 @@ static void job_write_texels(void *arg) {
     WriteJob *j = arg;
     Tex *t = j->tex;
     Fmt f;
-    static int nlog;
     if (!t->o.gl) tex_realize(t);
     if (!fmt_get(t->b.format, &f)) return;
     int level = j->has_view && (j->view.set & 0x81) == 0x81 ? j->view.lvl0 : 0, layer = j->has_view && (j->view.set & 0x82) == 0x82 ? j->view.lay0 : 0;
@@ -4184,8 +4031,6 @@ static void job_write_texels(void *arg) {
     tex_put(t, &f, level, layer, r[0], r[1], r[2], r[3], r[4], r[5] > 0 ? r[5] : 1, j->data);
     glPixelStorei(GL_UNPACK_ROW_LENGTH_, 0);
     GLenum e = glGetError();
-    if (e) logf_limited(&nlog, 10, "nvn_gl: WriteTexels on texture %dx%dx%d format 0x%x region %d,%d,%d %dx%dx%d failed: GL error 0x%x\n", t->b.width, t->b.height, t->b.depth, t->b.format,
-                        r[0], r[1], r[2], r[3], r[4], r[5], e);
     t->gpu_written = 1; t->uploaded = 1;
     g_st.copies++;
 }
@@ -4234,7 +4079,7 @@ static DWORD WINAPI render_thread(LPVOID arg) {
          * threads run above normal when the game asked for a priority under 16 (os_threads.c host_priority). */
         const char *e = getenv("HL_RENDER_PRIO");
         int p = e ? atoi(e) : 0;
-        if (p > 0) { SetThreadPriority(GetCurrentThread(), p >= 2 ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_ABOVE_NORMAL); printf("nvn: render thread priority %s (HL_RENDER_PRIO)\n", p >= 2 ? "highest" : "above normal"); }
+        if (p > 0) { SetThreadPriority(GetCurrentThread(), p >= 2 ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_ABOVE_NORMAL); }
     }
     if (g_vk) {                                 /* V1 step S0: no OpenGL context, no shader workers; the jobs go to nvn_vk.c (vk_route) */
         nvn_vk_init(g_hwnd);
@@ -4280,7 +4125,6 @@ static DWORD WINAPI render_thread(LPVOID arg) {
     if (g_fdlog && glDebugMessageControl) glDebugMessageControl(0x1100 /* DONT_CARE */, 0x1100, 0x1100, 0, NULL, 1);     /* every severity, low ones too */
     glDebugMessageCallback((void *)debug_cb, NULL);
     glGetIntegerv(GL_MAX_PROGRAM_PARAMETER_BUFFER_BINDINGS_NV_, &g_max_pbuf);
-    printf("nvn_gl: parameter buffer bindings per program: %d; window origin mode %d, depth mode %d\n", g_max_pbuf, g_origin_mode, g_depth_mode);
     glClipControl(g_origin_mode ? GL_UPPER_LEFT_ : GL_LOWER_LEFT_, g_depth_mode ? GL_ZERO_TO_ONE_ : GL_NEGATIVE_ONE_TO_ONE_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glEnable(GL_FRAMEBUFFER_SRGB_);
@@ -4308,7 +4152,6 @@ static DWORD WINAPI render_thread(LPVOID arg) {
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     SwapBuffers(g_dc);
-    fflush(stdout);
     shd_init();
     hitch_set_render();
     nvn_c4_gl_selftest_hook();                  /* HL_NVN_GLTEST: OpenGL self-test of nvn_c4.c, then exit */
@@ -4326,7 +4169,6 @@ void nvn_gl_start(void *hwnd) {
         /* Track V session 4: VULKAN IS THE DEFAULT. HL_RENDERER=gl|vk wins; else renderer = vulkan | opengl of config\graphics.ini. */
         g_vk = e && e[0] ? !strcmp(e, "vk") : !gfx_options()->renderer;
         g_rb = g_vk ? &rb_vk : &rb_gl;
-        printf("nvn: renderer: %s (%s)\n", g_vk ? "Vulkan (nvn_vk.c)" : "OpenGL (nvn_gl.c)", e && e[0] ? "HL_RENDERER" : "graphics.ini; the default is Vulkan");
     }
     InitializeCriticalSection(&g_job_lock);
     InitializeCriticalSection(&g_dead_lock);
@@ -4507,20 +4349,14 @@ static void prog_set_shaders(Ctx *c) {             /* session 8: the call timed 
     if (lim < 0) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); fq = f.QuadPart; lim = getenv("HL_VK_SETSH_LOG") ? atoi(getenv("HL_VK_SETSH_LOG")) : 2; }
     if (!lim || g_rb != &rb_vk) { prog_set_shaders_(c); return; }
     memset(nvn_setsh_part, 0, sizeof nvn_setsh_part);
-    uint64_t guest = A0, ra = c->x[30];
     LONG64 t0 = pf_now();
     prog_set_shaders_(c);
     LONG64 t = pf_now() - t0;
     if (t * 1000 > (LONG64)lim * fq && (InterlockedIncrement(&nl) <= 400 || (t * 1000 > 20 * fq && nl <= 4000))) {      /* session 10: a call over 20 ms is logged after the first 400 lines too (Intel: the lines were used up at loading) */
-        long long *q = nvn_setsh_part;
 #define SETSH_MS(x) ((double)(x) * 1000.0 / (double)fq)
-        printf("nvn_setsh: frame %lld, program object %llx (called from %llx): %.1f ms | barrier %.1f | container %.1f (search %.1f, copy or walk %.1f) | program_set %.1f (hash + job copy %.1f, lock %.1f, HELD %.1f) | rest %.1f\n",
-               nvn_front_frame_next(), (unsigned long long)guest, (unsigned long long)ra, SETSH_MS(t), SETSH_MS(q[0]), SETSH_MS(q[1]), SETSH_MS(q[2]), SETSH_MS(q[3]), SETSH_MS(q[4]), SETSH_MS(q[5]), SETSH_MS(q[6]), SETSH_MS(q[7]), SETSH_MS(t - q[0] - q[1] - q[4]));
-        fflush(stdout);
     }
 }
 static void prog_set_shaders_(Ctx *c) {
-    static int nlog, nlog2;
     { LONG64 tb = pf_now(); gl_barrier(); nvn_setsh_part[0] += pf_now() - tb; }
     Prog *p = hobj(A0, K_PROG);
     int count = (int)A1;
@@ -4530,18 +4366,12 @@ static void prog_set_shaders_(Ctx *c) {
     for (int s = 0; s < 6; s++) if (p->st[s].state == 1 || p->st[s].state == 4) { free(p->st[s].text); p->st[s].text = NULL; p->st[s].state = 0; }
     for (int i = 0; i < count && i < 6 && A2; i++) {
         uint64_t control = rd64(A2 + (uint64_t)i * stride + 8);
-        if (!control || rd32(control) != 0x98761234u) { logf_limited(&nlog, 10, "nvn_gl: %s: shader %d of program #%d has no recognisable control section\n", hostfn_current_name(), i, p->serial); continue; }
+        if (!control || rd32(control) != 0x98761234u) { continue; }
         uint64_t data = rd64(A2 + (uint64_t)i * stride);
         dump_stage_all(p->serial, i, control, data);
         {   static int diag = -1; static LONG nd;      /* HL_SHADER_SRC_LOG=<n>: where the first n heap-held stages come from (guest return addresses, the memory around the control section) */
             if (diag < 0) diag = getenv("HL_SHADER_SRC_LOG") ? atoi(getenv("HL_SHADER_SRC_LOG")) : 0;
             if (diag && (control >> 28) != 0x710 && InterlockedIncrement(&nd) <= diag) {
-                uint64_t fp = c->x[29], ra1 = fp ? rd64(fp + 8) : 0, fp2 = fp ? rd64(fp) : 0, ra2 = fp2 ? rd64(fp2 + 8) : 0, fp3 = fp2 ? rd64(fp2) : 0, ra3 = fp3 ? rd64(fp3 + 8) : 0, pg = control & ~0xffffull;
-                printf("shader-src: frame %lld program #%d stage %d of %d: control %llx data %llx (third pointer %llx) | called from %llx <- %llx <- %llx <- %llx | 64K base: %08x %08x %08x %08x %08x %08x %08x %08x | before control: %016llx %016llx %016llx %016llx | data: %08x %08x %08x %08x\n", nvn_front_frame_next(), p->serial, i, count,
-                       (unsigned long long)control, (unsigned long long)data, (unsigned long long)(stride == 24 ? rd64(A2 + (uint64_t)i * stride + 16) : 0), (unsigned long long)c->x[30], (unsigned long long)ra1, (unsigned long long)ra2, (unsigned long long)ra3,
-                       rd32(pg), rd32(pg + 4), rd32(pg + 8), rd32(pg + 12), rd32(pg + 16), rd32(pg + 20), rd32(pg + 24), rd32(pg + 28),
-                       (unsigned long long)rd64(control - 32), (unsigned long long)rd64(control - 24), (unsigned long long)rd64(control - 16), (unsigned long long)rd64(control - 8), data ? rd32(data) : 0, data ? rd32(data + 4) : 0, data ? rd32(data + 8) : 0, data ? rd32(data + 12) : 0);
-                fflush(stdout);
             }
         }
         static const int8_t stage_of_type[16] = {-1, 0, 3, 4, 2, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
@@ -4555,10 +4385,7 @@ static void prog_set_shaders_(Ctx *c) {
             /* V1 M3: a compute program with assembly text (the five built into the exe) also carries its machine code; the
              * Vulkan back end runs that (no NV assembly there), OpenGL only with HL_COMPUTE_MC=1 (translator check). */
             if (rd32(control + 0x714) == 5 && data && p->st[5].state == 1) {
-                static int ncl;
                 int len = (int)rd32(control + 0x6f8);
-                logf_limited(&ncl, 8, "nvn_gl: program #%d: compute stage with assembly text and %d bytes of machine code: %08x %08x %08x %08x, work group %u x %u x %u\n", p->serial, len,
-                             rd32(data), rd32(data + 4), rd32(data + 8), rd32(data + 12), rd32(control + 0x748), rd32(control + 0x74c), rd32(control + 0x750));
                 for (int k = 0; k < 3; k++) p->st[5].local[k] = rd32(control + 0x748 + (uint64_t)k * 4);
                 p->st[5].smem_bytes = rd32(control + 0x754); p->st[5].lmem_bytes = rd32(control + 0x758);
                 if (len > 0 && len < (4 << 20)) { compute_code(&p->st[5], control, data); p->st[5].code_len = len; p->st[5].glsl_state = 0; }
@@ -4570,18 +4397,15 @@ static void prog_set_shaders_(Ctx *c) {
          * 2 tess control, 3 tess evaluation, 4 geometry, 5 fragment). */
         InterlockedIncrement(&g_without_text);
         if (rd32(control + 0x714) == 5 && data) {                     /* compute stage (control +0x714 = NVN shader stage) */
-            static int ncl;
             int len = (int)rd32(control + 0x6f8);
-            logf_limited(&ncl, 40, "nvn_gl: program #%d: compute stage as machine code, %d bytes, data %llx: %08x %08x %08x %08x | +0x30: %08x %08x %08x %08x\n", p->serial, len, (unsigned long long)data,
-                         rd32(data), rd32(data + 4), rd32(data + 8), rd32(data + 12), rd32(data + 0x30), rd32(data + 0x34), rd32(data + 0x38), rd32(data + 0x3c));
             for (int k = 0; k < 3; k++) p->st[5].local[k] = rd32(control + 0x748 + (uint64_t)k * 4);      /* work group size */
             p->st[5].smem_bytes = rd32(control + 0x754); p->st[5].lmem_bytes = rd32(control + 0x758);
             if (len > 0 && len < (4 << 20)) { compute_code(&p->st[5], control, data); p->st[5].code_len = len; p->st[5].state = 4; p->st[5].dumped = 0; p->st[5].glsl_state = 0; }
             continue;
         }
-        if (!data || rd32(data) != 0x12345678u) { logf_limited(&nlog2, 10, "nvn_gl: program #%d shader %d: no text and no recognisable code section\n", p->serial, i); continue; }
+        if (!data || rd32(data) != 0x12345678u) { continue; }
         int s = stage_of_type[(rd32(data + 0x30) >> 10) & 15], len = (int)rd32(control + 0x6f8);
-        if (s < 0 || len <= 0 || len > (4 << 20)) { logf_limited(&nlog2, 10, "nvn_gl: program #%d shader %d: unexpected program header %08x, code size %d\n", p->serial, i, rd32(data + 0x30), len); continue; }
+        if (s < 0 || len <= 0 || len > (4 << 20)) { continue; }
         p->st[s].code = P(data + 0x30); p->st[s].code_len = len; p->st[s].state = 4; p->st[s].dumped = 0; p->st[s].glsl_state = 0; memcpy(p->st[s].ctl, P(control + 0x6f0), 32);
         if (s == 4) memcpy(p->st[4].tess, P(control + 0x738), 16);      /* [witchtime] GLSLC tessellation info: primitive mode, spacing, point mode, vertex order (mx_translate.h) */
     }
@@ -4608,7 +4432,6 @@ static void smpb_wrap(Ctx *c) { SMP->ws = (uint8_t)A1; SMP->wt = (uint8_t)A2; SM
 static void smpb_lodclamp(Ctx *c) { SMP->lodmin = F0; SMP->lodmax = F1; }
 static void smpb_lodbias(Ctx *c) { SMP->bias = F0; }
 static void smpb_compare(Ctx *c) { SMP->cmode = (uint8_t)A1; SMP->cfunc = (uint8_t)A2; }
-static void smpb_border(Ctx *c) { if (A1) memcpy(SMP->border, P(A1), 16); }
 static void smpb_aniso(Ctx *c) { SMP->aniso = F0; }
 static void smpb_reduction(Ctx *c) { SMP->reduction = (uint8_t)A1; }
 static void smp_initialize(Ctx *c) { memcpy(P(A0), P(A1), sizeof(SamplerParams)); RET(1); }
@@ -4656,14 +4479,11 @@ static void texb_storage(Ctx *c) { TB->pool = A1; TB->offset = A2; }
 static void texb_packaged(Ctx *c) { TB->packaged = A1; }
 static void texb_stride(Ctx *c) { TB->stride = (int64_t)A1; }
 static void texb_layout(Ctx *c) {
-    static int nlog;
     if (!A1) return;
     memcpy(TB->layout, P(A1), 8);
     TB->has_layout = 1;
     Fmt f;
     int hb = fmt_get(TB->format, &f) ? (TB->height + f.bh - 1) / f.bh : TB->height;
-    logf_limited(&nlog, 40, "nvn_gl: packaged texture layout %02x %02x %02x %02x %02x %02x %02x %02x for %dx%dx%d format 0x%x target %d levels %d (block height by rule: %d)\n", TB->layout[0], TB->layout[1],
-                 TB->layout[2], TB->layout[3], TB->layout[4], TB->layout[5], TB->layout[6], TB->layout[7], TB->width, TB->height, TB->depth, TB->format, TB->target, TB->levels, 1 << tex_rule_block_height_log2(hb));
 }
 /* Storage size and alignment are the SDK's own code (nvn_sdk.c: [sdk 0x428760] and [sdk 0x4278b0] lifted, with the GPU
  * memory-kind choice they end in). The size this file's own layout needs (tex_storage_size) is only compared with it. */
@@ -4674,14 +4494,11 @@ static void texb_sdk(const TexBuilder *b, NvnSdkTexBuilder *r) {
     r->has_layout = (uint32_t)b->has_layout; memcpy(&r->layout, b->layout, 4);
 }
 static void texb_storage_size(Ctx *c) {
-    static int nlog;
     TexBuilder b = *TB;
     NvnSdkTexBuilder r;
     texb_sdk(&b, &r);
     uint64_t real = nvn_sdk_texture_storage_size(c, &r);
     size_t own = nvn_sdk_format_known(r.format) && !b.glname ? tex_storage_size(&b) : 0;
-    if (own > real) logf_limited(&nlog, 40, "nvn_gl: texture layout of this file needs 0x%llx bytes, the SDK's storage size is 0x%llx (%dx%dx%d format 0x%x target %d levels %d samples %d flags 0x%x)\n",
-                                 (unsigned long long)own, (unsigned long long)real, b.width, b.height, b.depth, b.format, b.target, b.levels, b.samples, b.flags);
     RET(real);
 }
 static void texb_storage_align(Ctx *c) {
@@ -4800,11 +4617,9 @@ static void tex_initialize(Ctx *c) {                   /* (texture, builder) */
         static int on = -1; static LONG n;
         if (on < 0) on = getenv("HL_TEXLIVE") != NULL;
         if (on && InterlockedIncrement(&n) % 500 == 0) {
-            uint64_t sum = 0, big = 0; int cnt = 0, nomem = 0; Tex *bt = NULL;
+            uint64_t big = 0;
             live_lock();
-            for (Tex *o = g_live_tex; o; o = o->live_next) { cnt++; sum += o->storage; if (!o->mem) nomem++; if (o->storage > big) { big = o->storage; bt = o; } }
-            printf("texlive: %ld initialized, %d live (%d without pool memory), %llu MB of guest storage; largest %llu KB: %d x %d x %d format 0x%x levels %d target %d\n", (long)n, cnt, nomem, (unsigned long long)(sum >> 20),
-                   (unsigned long long)(big >> 10), bt ? bt->b.width : 0, bt ? bt->b.height : 0, bt ? bt->b.depth : 0, bt ? (unsigned)bt->b.format : 0u, bt ? bt->b.levels : 0, bt ? bt->b.target : 0);
+            for (Tex *o = g_live_tex; o; o = o->live_next) { if (o->storage > big) { big = o->storage; } }
             LeaveCriticalSection(&g_live_lock);
         }
     }
@@ -4909,7 +4724,6 @@ static void tpool_register(Ctx *c) {                   /* (pool, id, texture, vi
         static long long a = -2, b;
         if (a == -2) { const char *v = getenv("HL_TEXREG"); a = -1; if (v) { a = atoll(v); b = strchr(v, ',') ? atoll(strchr(v, ',') + 1) : a; } }
         long long f = nvn_front_frame_next();
-        if (a >= 0 && f >= a && f <= b && e.tex && e.tex->b.width >= 400) printf("TREG f%lld id %u obj %llx tex=%p mem=%p %dx%d fmt=0x%x from %llx\n", f, (unsigned)A1, (unsigned long long)A2, (void *)e.tex, (void *)e.tex->mem, e.tex->b.width, e.tex->b.height, e.tex->b.format, (unsigned long long)c->x[30]);
     }
     if (A3) memcpy(&e.view, P(A3), sizeof e.view);
     AcquireSRWLockExclusive(&g_pool_lock);
@@ -5044,7 +4858,7 @@ static void cmd_targets(Ctx *c) {                       /* (cmdbuf, count, textu
     for (int i = 0; i < n; i++) {
         uint64_t t = texs ? rd64(texs + (uint64_t)i * 8) : 0, v = views ? rd64(views + (uint64_t)i * 8) : 0;
         r[i].tex = hobj(t, K_TEX);
-        if (getenv("HL_TEXREG") && r[i].tex && r[i].tex->b.width >= 400) { long long f = nvn_front_frame_next(); if (f >= atoll(getenv("HL_TEXREG")) && f <= atoll(getenv("HL_TEXREG")) + 1) printf("TTGT f%lld c%d obj %llx tex=%p mem=%p %dx%d fmt=0x%x from %llx\n", f, i, (unsigned long long)t, (void *)r[i].tex, (void *)r[i].tex->mem, r[i].tex->b.width, r[i].tex->b.height, r[i].tex->b.format, (unsigned long long)c->x[30]); }      /* TEST ONLY */
+        if (getenv("HL_TEXREG") && r[i].tex && r[i].tex->b.width >= 400) { long long f = nvn_front_frame_next(); if (f >= atoll(getenv("HL_TEXREG")) && f <= atoll(getenv("HL_TEXREG")) + 1) {} }      /* TEST ONLY */
         if (v) memcpy(&r[i].view, P(v), sizeof(View));
     }
     r[8].tex = hobj(depth, K_TEX);
@@ -5073,8 +4887,6 @@ static void cmd_draw_arrays_inst(Ctx *c) { rec(c, OP_DRAW_ARRAYS, 0); }         
 static void cmd_draw_elements(Ctx *c) { Cmd *m = rec(c, OP_DRAW_ELEMENTS, 0); m->a[4] = 0; m->a[5] = 0; m->a[6] = 1; }   /* (cmdbuf, mode, type, count, indexBuffer) */
 static void cmd_draw_elements_bv(Ctx *c) { Cmd *m = rec(c, OP_DRAW_ELEMENTS, 0); m->a[5] = 0; m->a[6] = 1; }             /* (.., baseVertex) */
 static void cmd_draw_elements_inst(Ctx *c) {            /* (cmdbuf, mode, type, count, indexBuffer, baseVertex, baseInstance, instanceCount) */
-    static int nlog;
-    logf_limited(&nlog, 6, "nvn_gl: DrawElementsInstanced mode %d type %d count %d index %llx x5=%d x6=%d x7=%d\n", (int)A1, (int)A2, (int)A3, (unsigned long long)A4, (int)A5, (int)A6, (int)A7);
     rec(c, OP_DRAW_ELEMENTS, 0);
 }
 static void cmd_copy_buf_tex(Ctx *c) {                  /* (cmdbuf, buffer, texture, view, region, flags) */
@@ -5139,7 +4951,7 @@ typedef struct RaceRec { struct RaceRec *next; int n, cap, ncs, capcs; LONG64 fr
 static int race_is_storage(const RaceRec *r, const Range *g) { for (int i = 0; i < r->ncs; i++) if (g->addr < r->cs[i].addr + r->cs[i].size && r->cs[i].addr < g->addr + g->size) return 1; return 0; }
 static RaceRec *g_race_head, *g_race_tail;
 static SRWLOCK g_race_lock = SRWLOCK_INIT;
-static LONG64 g_race_stat[3][3], g_race_batches, g_race_bad_batches[3];      /* [uniform, storage, vertex][ranges seen, changed before the replay, changed during it] */
+static LONG64 g_race_stat[3][3], g_race_bad_batches[3];      /* [uniform, storage, vertex][ranges seen, changed before the replay, changed during it] */
 static int racechk_env(void) { static int on = -1; if (on < 0) on = getenv("HL_RACECHK") != NULL; return on; }
 static uint64_t race_fnv(const uint8_t *b, size_t n) { uint64_t h = 0xcbf29ce484222325ULL; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001B3ULL; return h; }
 static void race_walk(uint64_t handle, int depth, RaceRec *r, int phase, int *pos, int *bad) {
@@ -5178,22 +4990,16 @@ static void race_walk(uint64_t handle, int depth, RaceRec *r, int phase, int *po
             static int shown, shown_cs;
             static LONG64 plain[3];
             int is_cs = kind != 0 && race_is_storage(r, &g);      /* a storage range of this batch: a dispatch's target, written by our own copy-back */
-            if (kind == 2 && !is_cs) { plain[phase]++; if (plain[phase] % 200 == 1) printf("racechk: vertex ranges that are NOT a storage range of their batch and changed: %lld before the replay, %lld during it (so far)\n", (long long)plain[1], (long long)plain[2]); }
+            if (kind == 2 && !is_cs) { plain[phase]++; }
             if (is_cs ? shown_cs++ < 12 : shown < 400) {
                 if (!is_cs) shown++;
-                if (is_cs) printf("racechk: (a storage range of this batch) ");
-                printf("racechk: frame %lld %s range %d of the batch (%s, stage/first %d, slot %d) guest %llx+%llu CHANGED %s", (long long)g_st.frames, kind == 0 ? "UNIFORM" : kind == 1 ? "storage" : "vertex", k,
-                       k_op_name[m->op], (int)m->a[0], (int)(m->op == OP_VBUF ? m->a[0] : m->a[1]) + i, (unsigned long long)g.addr, (unsigned long long)g.size, phase == 1 ? "between the submit and the start of its replay" : "DURING its replay");
                 if (kind == 0) {
                     const uint8_t *o = r->copy + (size_t)k * 512;
                     size_t d = 0;
                     while (d < nc && o[d] == p[d]) d++;
-                    if (d < nc) { d &= ~(size_t)3; printf("; first difference at +%llu: at submit %08x %08x %08x %08x, now %08x %08x %08x %08x", (unsigned long long)d, *(const uint32_t *)(o + d), d + 8 <= nc ? *(const uint32_t *)(o + d + 4) : 0, d + 12 <= nc ? *(const uint32_t *)(o + d + 8) : 0, d + 16 <= nc ? *(const uint32_t *)(o + d + 12) : 0,
-                                                       *(const uint32_t *)(p + d), d + 8 <= nc ? *(const uint32_t *)(p + d + 4) : 0, d + 12 <= nc ? *(const uint32_t *)(p + d + 8) : 0, d + 16 <= nc ? *(const uint32_t *)(p + d + 12) : 0); }
-                    else printf("; the difference is after the first 512 bytes");
+                    if (d < nc) { d &= ~(size_t)3; }
                     memcpy(r->copy + (size_t)k * 512, p, nc);
                 }
-                printf("\n");
             }
         }
     }
@@ -5218,14 +5024,10 @@ void nvn_front_racechk(const uint64_t *handles, int count, int phase) {      /* 
     int pos = 0, bad[3] = {0, 0, 0};
     for (int i = 0; i < count; i++) race_walk(handles[i], 0, r, phase, &pos, bad);
     for (int k = 0; k < 3; k++) if (bad[k]) g_race_bad_batches[k]++;
-    if (phase == 1) g_race_batches++;
     if (phase == 2) {
         static LONG64 last;
         if (g_st.frames - last >= 300) {
             last = g_st.frames;
-            printf("racechk: totals at frame %lld: %lld batches | uniform ranges %lld, changed before the replay %lld, during %lld | storage %lld / %lld / %lld | vertex (first 4 KB) %lld / %lld / %lld | batches with a changed uniform / storage / vertex range: %lld / %lld / %lld\n",
-                   (long long)g_st.frames, (long long)g_race_batches, (long long)g_race_stat[0][0], (long long)g_race_stat[0][1], (long long)g_race_stat[0][2], (long long)g_race_stat[1][0], (long long)g_race_stat[1][1], (long long)g_race_stat[1][2],
-                   (long long)g_race_stat[2][0], (long long)g_race_stat[2][1], (long long)g_race_stat[2][2], (long long)g_race_bad_batches[0], (long long)g_race_bad_batches[1], (long long)g_race_bad_batches[2]);
         }
         free(r->h); free(r->copy); free(r->cs); free(r);
     }
@@ -5287,9 +5089,6 @@ static void win_initialize(Ctx *c) {                    /* (window, builder) */
     for (int i = 0; i < w->count; i++) w->tex[i] = hobj(rd64(A1 + 8 + (uint64_t)i * 8), K_TEX);
     for (int i = 0; i < w->count; i++) if (g_window_tex_n < 16) g_window_tex[g_window_tex_n++] = w->tex[i];
     if (g_vk && w->count && w->tex[0]) { void nvn_vk_rs_base(int w, int h); nvn_vk_rs_base(w->tex[0]->b.width, w->tex[0]->b.height); }   /* [Recomps#1] resolution scale: the game's screen size */
-    printf("nvn_gl: window with %d textures", w->count);
-    if (w->count && w->tex[0]) printf(" (%dx%d format 0x%x)", w->tex[0]->b.width, w->tex[0]->b.height, w->tex[0]->b.format);
-    printf("\n");
     RET(1);
 }
 static void win_acquire(Ctx *c) {                       /* (window, sync, int *textureIndex) -> 0 = success */
@@ -5308,7 +5107,6 @@ static void win_set_crop(Ctx *c) { Window *w = hobj(A0, K_WIN); if (w) { w->crop
  * queues next after the poll that reached fight frame n is saved as fight_<n>.bmp in HL_SHOT_DIR by whichever back end runs. */
 static volatile LONG g_fight_shot;
 void nvn_front_shot_fight(int n) { InterlockedExchange(&g_fight_shot, n); }
-int nvn_front_shot_pending(void) { return (int)g_fight_shot; }      /* round 17 (HL_DRAWTAG): the fight frame the next queued present will be saved as, 0 = none */
 unsigned long nvn_front_present_tid(void) { return g_pf_main_tid; }      /* the game thread that queues the presents (the stall log of nvn_vk_wd.c) */
 /* Session 14 (display.c, the vsync thread at a tick): the present the Vulkan back end kept for this tick, as a job of the
  * render thread (in order with the other jobs; nobody waits for it). */
@@ -5354,7 +5152,7 @@ static void l1_early_present(void) {
  * Saves one whole frame of the game's two. */
 static int g_l1_pipe = -1;
 static volatile LONG g_l1_pipe_pending;
-static int l1_pipe_on(void) { if (g_l1_pipe < 0) { const char *e = getenv("HL_L1_PIPE"); int display_l1_pipe_default(void); g_l1_pipe = e ? atoi(e) != 0 : display_l1_pipe_default(); printf("nvn: pipe (picture presented right after the game's frame submission, game held there) %s%c", g_l1_pipe ? "ON" : "off", 10); } return g_l1_pipe && g_vk; }
+static int l1_pipe_on(void) { if (g_l1_pipe < 0) { const char *e = getenv("HL_L1_PIPE"); int display_l1_pipe_default(void); g_l1_pipe = e ? atoi(e) != 0 : display_l1_pipe_default(); } return g_l1_pipe && g_vk; }
 static volatile LONG g_l1_sh_pending;
 static int l1_pipe_wait(void) {
     InterlockedExchange(&g_l1_sh_pending, 1);
@@ -5440,7 +5238,6 @@ static void any_debug_id(Ctx *c) { RET(A0); }           /* nvn<Object>GetDebugID
 
 /* ---- device */
 static uint64_t g_nvn_device;
-static int g_device_flags;
 static LARGE_INTEGER g_qpf;
 static uint64_t now_ns(void) {
     LARGE_INTEGER t;
@@ -5451,7 +5248,7 @@ static uint64_t now_ns(void) {
 static void devb_defaults(Ctx *c) { memset(P(A0), 0, 0x40); }
 static void devb_set_flags(Ctx *c) { wr32(A0, (uint32_t)A1); }
 static void devb_get_flags(Ctx *c) { RET(rd32(A0)); }
-static void dev_initialize(Ctx *c) { g_nvn_device = A0; g_device_flags = A1 ? (int)rd32(A1) : 0; RET(1); }      /* (device, builder) */
+static void dev_initialize(Ctx *c) { g_nvn_device = A0; RET(1); }      /* (device, builder) */
 static void dev_finalize(Ctx *c) { if (g_nvn_device == A0) g_nvn_device = 0; }
 static void dev_get_origin_mode(Ctx *c) { RET(g_origin_mode); }
 static void dev_get_depth_mode(Ctx *c) { RET(g_depth_mode); }
@@ -5843,7 +5640,6 @@ static void job_read_texels(void *arg) {
     Fmt f;
     static uint8_t *tmp;
     static size_t tmp_cap;
-    static int nlog;
     if (!fmt_get(t->b.format, &f)) return;
     tex_sync(t);
     while (glGetError()) {}
@@ -5863,8 +5659,8 @@ static void job_read_texels(void *arg) {
     } else if (t->mem && t->gpu_written && !t->b.packaged) {
         const TexFormat *tf = tex_format(t->b.format);
         TexLayout L;
-        if (tf && tf->sw_decode) { logf_limited(&nlog, 5, "nvn_gl: InvalidateTexels on a texture of format 0x%x that is kept decoded: its pool memory is not rewritten\n", t->b.format); return; }
-        if (t->b.samples > 1) { logf_limited(&nlog, 5, "nvn_gl: InvalidateTexels on a multisample texture: its pool memory is not rewritten\n"); return; }
+        if (tf && tf->sw_decode) { return; }
+        if (t->b.samples > 1) { return; }
         if (t->b.flags & 0x10) {
             int64_t stride = t->b.stride ? t->b.stride : (int64_t)t->b.width * f.bpb;
             if (f.kind == 4 || t->mem + stride * t->b.height > t->limit) return;
@@ -5888,7 +5684,6 @@ static void job_read_texels(void *arg) {
         t->hash = mem_hash(t->mem, t->data_size, t->ww_hashed || (t->b.flags & 0x10) != 0);
     }
     GLenum e = glGetError();
-    if (e) logf_limited(&nlog, 10, "nvn_gl: reading texels of texture %dx%dx%d format 0x%x failed: GL error 0x%x\n", t->b.width, t->b.height, t->b.depth, t->b.format, e);
 }
 static void tex_read_texels(Ctx *c) {                   /* (texture, view, region, out) [, rowStride, imageStride] */
     ReadJob j;
@@ -5944,7 +5739,7 @@ static void wb_get_num_textures(Ctx *c) { RET(rd32(A0) & 0xff); }
 static void wb_get_num_active(Ctx *c) { RET(rd8(A0 + 5) ? rd8(A0 + 5) : (rd32(A0) & 0xff)); }
 static void wb_get_texture(Ctx *c) { RET((uint32_t)A1 < 6 ? rd64(A0 + 8 + (A1 & 7) * 8) : 0); }
 static void win_finalize(Ctx *c) { gl_barrier(); Window *w = hobj(A0, K_WIN); if (w) { wr32(A0 + 8, 0); w->count = 0; } nvn_label_drop(A0); }
-static void win_set_interval(Ctx *c) { Window *w = hobj(A0, K_WIN); if (w) { if (w->interval != (int)A1) printf("nvn: nvnWindowSetPresentInterval %d (was %d), frame %lld, from %llx\n", (int)A1, w->interval, nvn_front_frame_next(), (unsigned long long)c->x[30]); w->interval = (int)A1; display_set_interval((int)A1); } }   /* [Recomps#1] logged */
+static void win_set_interval(Ctx *c) { Window *w = hobj(A0, K_WIN); if (w) { w->interval = (int)A1; display_set_interval((int)A1); } }   /* [Recomps#1] logged */
 static void win_get_interval(Ctx *c) { Window *w = hobj(A0, K_WIN); RET(w ? w->interval : 1); }
 static void win_get_native(Ctx *c) { Window *w = hobj(A0, K_WIN); RET(w ? w->native : 0); }
 static void win_get_num_textures(Ctx *c) { Window *w = hobj(A0, K_WIN); RET(w ? w->count : 0); }
@@ -6170,14 +5965,13 @@ static int pack_on(void) {
         AcquireSRWLockExclusive(&lock);
         if (on < 0) {
             int want = getenv("HL_BC7_TEXTURES") ? atoi(getenv("HL_BC7_TEXTURES")) != 0 : gfx_options()->bc7_textures, n = want ? tex_pack_open("../cache/bc7") : 0;
-            if (want) printf(n ? "nvn_vk_tex: bc7_textures: %d converted textures in ../cache/bc7\n" : "nvn_vk_tex: bc7_textures is on, but there is no pack in ../cache/bc7 (%d): textures are decoded as without it\n", n);
             on = n > 0;
         }
         ReleaseSRWLockExclusive(&lock);
     }
     return on;
 }
-static LONG64 g_pack_hit, g_pack_miss, g_pack_ns, g_pack_redo, g_pack_lowq;
+static LONG64 g_pack_hit, g_pack_miss, g_pack_ns;
 static double g_pack_worst = 99;
 /* The pack's entry for these bytes of `t`. */
 static const TexPackEntry *pack_find(const Tex *t, const uint8_t *src) {
@@ -6201,7 +5995,6 @@ static HANDLE g_tp_go;
 static int g_tp_n = -1;
 static volatile LONG64 g_tp_held;                  /* bytes in finished jobs: a texture made at its use later than this is decoded there */
 static volatile LONG64 g_pack_miss_rgba;           /* #215: cumulative RGBA8 bytes kept lossless for pack-miss (mod) ASTC textures */
-static LONG64 g_tp_hit, g_tp_stale, g_tp_late, g_tp_diff;
 #define TP_HELD_MAX (512ll << 20)
 #define PACK_MISS_RGBA_MAX (256ll << 20)
 static size_t tex_rgba_bytes(const Tex *t, const TexLayout *L, int levels) {
@@ -6343,18 +6136,14 @@ static TexPrep *tp_take(Tex *t, const uint8_t *src) {
     TexPrep *j = t->prep;
     if (!j) return NULL;
     t->prep = NULL;
-    if (!InterlockedExchange(&j->owner, 1)) { g_tp_late++; return NULL; }
-    if (j->ok && j->src == src && !memcmp(j->snap, src, j->size)) { g_tp_hit++; return j; }
-    g_tp_stale++;
+    if (!InterlockedExchange(&j->owner, 1)) { return NULL; }
+    if (j->ok && j->src == src && !memcmp(j->snap, src, j->size)) { return j; }
     tp_free(j);
     return NULL;
 }
 void nvn_front_tex_prep_report(void) {
-    if (pack_on()) printf("nvn_vk_tex: bc7_textures: %lld textures from the pack, %lld not in it, %lld read again after the game changed them\n", (long long)g_pack_hit, (long long)g_pack_miss, (long long)g_pack_redo);
-    if (getenv("HL_TEXPACK_CHECK")) printf("nvn_vk_tex: TEST: pack against decode: worst level %.1f dB, %lld levels under 30 dB\n", g_pack_worst, (long long)g_pack_lowq);
-    if (g_tp_n > 0) { LARGE_INTEGER q; QueryPerformanceFrequency(&q); printf("nvn_vk_tex: workers %.1f ms in all\n", (double)g_pack_ns * 1000.0 / (double)q.QuadPart); }
-    if (g_tp_n > 0) printf("nvn_vk_tex: decoded ahead by %d threads: %lld used, %lld stale (the memory changed), %lld not finished at their use\n", g_tp_n, (long long)g_tp_hit, (long long)g_tp_stale, (long long)g_tp_late);
-    if (getenv("HL_TEXPREP_CHECK")) printf("nvn_vk_tex: TEST: %lld levels decoded ahead differ from a decode at the use\n", (long long)g_tp_diff);
+    if (pack_on()) {}
+    if (g_tp_n > 0) { LARGE_INTEGER q; QueryPerformanceFrequency(&q); }
 }
 /* tex_upload_memory with the texels handed to the caller instead of glTexSubImage. */
 int nvn_front_tex_read(Tex *t, int decode, nvn_front_put_fn *put) {
@@ -6381,12 +6170,12 @@ int nvn_front_tex_read(Tex *t, int decode, nvn_front_put_fn *put) {
     {   /* TEST ONLY: HL_TEXPACK_REDO=1: every second texture as if the game had changed it after the image was made */
         static int redo = -1;
         if (redo < 0) redo = getenv("HL_TEXPACK_REDO") != NULL;
-        if (redo && decode == 3 && (tex_pack_hash(src, t->data_size) >> 7 & 1)) { if (pj) { tp_free(pj); pj = NULL; } pb = NULL; g_pack_redo++; goto encode; }
+        if (redo && decode == 3 && (tex_pack_hash(src, t->data_size) >> 7 & 1)) { if (pj) { tp_free(pj); pj = NULL; } pb = NULL; goto encode; }
     }
     if (decode == 3 && !pb) {                       /* stored as BC7 and not read ahead: from the pack, if it has these bytes */
         const TexPackEntry *e = t->data_size ? pack_find(t, src) : NULL;
         if (e && (pack = malloc(e->raw)) && tex_pack_read(e, pack)) { pb = pack; InterlockedIncrement64(&g_pack_hit); }
-        else { free(pack); pack = NULL; g_pack_redo++; }
+        else { free(pack); pack = NULL; }
     }
 encode:
     for (int layer = 0; layer < L.layers; layer++) {
@@ -6401,7 +6190,7 @@ encode:
                     if (need > tmp_cap) { tmp_cap = need * 2; tmp = realloc(tmp, tmp_cap); }
                     tex_deswizzle_level(&L, l, p, tmp);
                     decode_par(b->format, tmp, L.lvl_w[l], L.lvl_h[l], tmp + lin, decode == 2 ? tmp + lin + rgba : NULL);
-                    if (memcmp(decode == 1 ? tmp + lin : tmp + lin + rgba, pb, decode == 1 ? rgba : bc3)) g_tp_diff++;
+                    if (memcmp(decode == 1 ? tmp + lin : tmp + lin + rgba, pb, decode == 1 ? rgba : bc3)) {}
                 }
                 if (pchk && decode == 3) {     /* TEST ONLY: the pack's level against the ASTC decode, RGBA */
                     if (need > tmp_cap) { tmp_cap = need * 2; tmp = realloc(tmp, tmp_cap); }
@@ -6412,7 +6201,6 @@ encode:
                     for (size_t i = 0; i < rgba; i++) { double d = (double)tmp[lin + i] - tmp[lin + rgba + i]; se += d * d; }
                     double db = se > 0 ? 10 * log10(65025.0 * (double)rgba / se) : 99;
                     if (db < g_pack_worst) g_pack_worst = db;
-                    if (db < 30) { g_pack_lowq++; printf("nvn_vk_tex: TEST: format 0x%x %dx%d level %d: %.1f dB against the decode\n", b->format, L.lvl_w[l], L.lvl_h[l], l, db); }
                 }
                 size_t out_n = decode == 1 ? rgba : bc3;
                 put(t, l, layer, L.lvl_w[l], L.lvl_h[l], 1, pb, out_n, decode == 1, 0);
@@ -6436,11 +6224,7 @@ encode:
             }
             tex_deswizzle_level(&L, l, p, tmp);
             if (decode) {
-                unsigned bad0 = tex_astc_bad_blocks;
                 decode_par(b->format, tmp, L.lvl_w[l], L.lvl_h[l], tmp + lin, decode == 2 ? tmp + lin + rgba : NULL);      /* 3: tex_encode_bc7 below */
-                if (tex_astc_bad_blocks != bad0 && getenv("HL_ASTC_LOG"))      /* TEST ONLY: which texture and level the rejected blocks came from */
-                    printf("tex_decode: TEST: %u rejected in format 0x%x %dx%d level %d of %d layer %d, layout %02x %02x %02x %02x %02x %02x %02x %02x, flags 0x%x\n", tex_astc_bad_blocks - bad0, b->format, b->width, b->height, l, L.levels, layer,
-                           b->layout[0], b->layout[1], b->layout[2], b->layout[3], b->layout[4], b->layout[5], b->layout[6], b->layout[7], (unsigned)b->flags);
                 if (decode == 3) { tex_encode_bc7(tmp + lin, L.lvl_w[l], L.lvl_h[l], tmp + lin + rgba); put(t, l, layer, L.lvl_w[l], L.lvl_h[l], 1, tmp + lin + rgba, bc3, 0, 0); }      /* #54 */
                 else if (decode == 2) put(t, l, layer, L.lvl_w[l], L.lvl_h[l], 1, tmp + lin + rgba, bc3, 0, 0);      /* [issue 22] BC3 blocks */
                 else put(t, l, layer, L.lvl_w[l], L.lvl_h[l], 1, tmp + lin, rgba, 1, 0);
@@ -6522,17 +6306,7 @@ long long nvn_front_frame_end(long long draws, long long skipped, long long clea
     g_joblog_cur = frame;
     g_st.frames = frame;
     if (frame <= 3 || frame % 600 == 0 || draws != 0 && g_logn < 40 && (g_logn++, 1))
-        printf("nvn_vk: frame %lld: %lld draws (%lld skipped), %lld clears | totals: %lld lists, %lld textures, %lld uploads (%lld MB)\n", (long long)frame, draws, skipped, clears,
-               (long long)g_st.lists, (long long)g_st.tex_created, (long long)g_st.tex_uploads, (long long)(g_st.tex_bytes >> 20));
-    {   static ULONGLONG t0;
-        static LONG64 d0;
-        if (frame % 300 == 0) {
-            ULONGLONG now = GetTickCount64();
-            if (t0 && now > t0) printf("nvn_vk: frames %lld..%lld: %.1f fps, %lld draws per frame\n", (long long)frame - 300, (long long)frame, 300000.0 / (double)(now - t0), (long long)(g_st.draws - d0) / 300);
-            t0 = now; d0 = g_st.draws;
-        }
-    }
-    fflush(stdout);
+        {}
     g_prev_frame_draws = draws;
     input_frame_draws((int)draws);
     list_collect();
@@ -6571,11 +6345,7 @@ static void vk_shutdown_at_exit(void) {
      * (0.3-0.7 s read-out + 1-2 s file for 0.9 GB, more on a busy PC): 3 s was too short and the old line ("did not take
      * the job") was printed while the shutdown was running; the process then left with the cache half written. Now: 60 s. */
     if (WaitForSingleObject(j.done, 3000) != WAIT_OBJECT_0) {
-        LONG64 t0 = GetTickCount64();
-        printf("nvn_vk: shutdown still running after 3 s (the pipeline cache is being written); waiting for it, at most 60 s\n"); fflush(stdout);
-        if (WaitForSingleObject(j.done, 60000) != WAIT_OBJECT_0) printf("nvn_vk: shutdown NOT finished after 63 s: the render thread is held or never took the job\n");
-        else printf("nvn_vk: shutdown finished %.1f s after the first 3 s\n", (double)(GetTickCount64() - t0) / 1000.0);
-        fflush(stdout);
+        if (WaitForSingleObject(j.done, 60000) != WAIT_OBJECT_0) {}
     }
 }
 
@@ -6623,7 +6393,7 @@ void nvn_gl_memory_written(uint64_t addr, uint64_t size) {
         for (Tex *t = head; t; t = t->all_next)
             if (!t->dead && t->mem && t->storage && (uint64_t)(uintptr_t)t->mem < addr + size && addr < (uint64_t)(uintptr_t)t->mem + t->storage) want++;
         if (want != marked && InterlockedIncrement64(&g_check_bad) <= 10)
-            printf("nvn_gl: TEXSPAN CHECK: flush %llx+%llx marked %d textures, the walk finds %d\n", (unsigned long long)addr, (unsigned long long)size, marked, want);
+            {}
     }
 }
 

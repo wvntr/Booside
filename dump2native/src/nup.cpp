@@ -249,4 +249,4 @@ void apply_update(const fs::path& update, const fs::path& out, const Say& say) {
     write_all(todo, say);
 }
 
-} // namespace hl::nup
+}

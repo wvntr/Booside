@@ -515,4 +515,4 @@ void run(const fs::path& root, const Log& log) {
     log(format("generated inputs written to {}", path_utf8(gen)));
 }
 
-} // namespace hl::tables
+}

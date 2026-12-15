@@ -1,4 +1,3 @@
-// dump2native: from your own dump to a runnable build. Commands are ported one by one from the Rust tool.
 #include <algorithm>
 #include "layout.h"
 #include "compile.h"
@@ -54,7 +53,7 @@ static int mods_command(const std::vector<std::string>& args) {
             size_t n = pchtxt::apply(elf, mods, [](const std::string& l) { std::puts(l.c_str()); });
             write_file(rest[3], elf);
             std::printf("%zu bytes patched -> %s\n", n, rest[3].c_str());
-        } else die("usage: dump2native <command>\n  setup        the whole build from your dump (what the launcher runs)\n  runtimes     download the optional upscalers (DLSS, FSR 4, XeSS)\n  runtime      build the prebuilt runtime\n  tables, lift, compile, link, nso2elf, mods-tree, mods-apply, nvn-procs, lift-words, sha256: single steps");
+        } else die("usage: dump2native <command>\n  setup        the whole build from your dump (what booside.exe runs)\n  runtimes     download the optional upscalers (DLSS, FSR 4, XeSS)\n  runtime      build the prebuilt runtime\n  tables, lift, compile, link, nso2elf, mods-tree, mods-apply, nvn-procs, lift-words, sha256: single steps");
     } catch (const pchtxt::ModError& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
@@ -68,7 +67,7 @@ static int mods_command(const std::vector<std::string>& args) {
 }
 
 static int run(std::vector<std::string> args) {
-    // the data folder (layout.h): --data <folder>, else HL_DATA (the launcher sets it)
+    // the data folder (layout.h): --data <folder>, else HL_DATA
     std::optional<std::string> data;
     if (auto it = std::find(args.begin(), args.end(), "--data"); it != args.end()) {
         if (it + 1 == args.end()) die("--data needs a folder");
@@ -76,7 +75,7 @@ static int run(std::vector<std::string> args) {
         args.erase(it, it + 2);
     } else if (const char* e = std::getenv("HL_DATA"); e && *e) data = e;
     if (data) {
-        fs::path d = fs::absolute(utf8_path(*data)).lexically_normal(); // as Rust's std::path::absolute: C:\\x, not C:/x
+        fs::path d = fs::absolute(utf8_path(*data)).lexically_normal();
         std::error_code ec;
         fs::create_directories(d, ec);
         if (ec) die(d.string() + ": " + ec.message());
@@ -117,7 +116,6 @@ static int run(std::vector<std::string> args) {
         size_t jobs = default_jobs();
         for (size_t i = 0; i + 1 < args.size(); i++) if (args[i] == "--jobs") jobs = (size_t)std::strtoul(args[i + 1].c_str(), nullptr, 10);
         Target t = target_from_args(args);
-        // shortcut: no child_env yet (setup's environment for the programs it starts, ported with setup)
         compile::run_step(repo, clang, t, jobs, setup::child_env, [](const std::string& l) { std::puts(l.c_str()); });
         return 0;
     }
@@ -133,7 +131,6 @@ static int run(std::vector<std::string> args) {
     if (cmd == "link") {
         // the link step on its own (developers): build/game.so, and the runtime when not prebuilt
         fs::path repo = repo_root(args);
-        // shortcut: no child_env yet (ported with setup)
         link::run_step(repo, compile::find_clang(repo), target_from_args(args), setup::child_env, [](const std::string& l) { std::puts(l.c_str()); });
         return 0;
     }
@@ -168,12 +165,12 @@ static int run(std::vector<std::string> args) {
         std::puts(sha256_file(args[1]).c_str());
         return 0;
     }
-    die(cmd.empty() ? "usage: dump2native <command>\n  setup        the whole build from your dump (what the launcher runs)\n  runtimes     download the optional upscalers (DLSS, FSR 4, XeSS)\n  runtime      build the prebuilt runtime\n  tables, lift, compile, link, nso2elf, mods-tree, mods-apply, nvn-procs, lift-words, sha256: single steps" : "unknown command '" + cmd + "'");
+    die(cmd.empty() ? "usage: dump2native <command>\n  setup        the whole build from your dump (what booside.exe runs)\n  runtimes     download the optional upscalers (DLSS, FSR 4, XeSS)\n  runtime      build the prebuilt runtime\n  tables, lift, compile, link, nso2elf, mods-tree, mods-apply, nvn-procs, lift-words, sha256: single steps" : "unknown command '" + cmd + "'");
 }
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
-    _setmode(_fileno(stdout), _O_BINARY); // lines end in \n alone, as the logs and the goldens have them
+    _setmode(_fileno(stdout), _O_BINARY);
 #endif
     try {
         return run(std::vector<std::string>(argv + 1, argv + argc));

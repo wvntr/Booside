@@ -140,15 +140,19 @@ static const char *const k_default_ini =
 "\r\n"
 "; frame_time_overlay = off | on\r\n"
 ";   on: the frame rate and the average frame time of the last second at the top right of the picture (Vulkan), in\r\n"
-";   the window title ('.. fps - 16.67 ms per frame') and as a 'frame-time:' line in the log. Also a row of the F1 menu.\r\n"
+";   with a graph and the speed of the simulation. Also a row of the F1 menu.\r\n"
 "frame_time_overlay = off\r\n"
+"; Enhancements (F1 > Enhancements), on | off, applied while the game runs. off: as on the console\r\n"
+"; item_snap: the cursor holds on to money and gems. fast_doors: doors open faster. fast_menus: the pause menu is faster.\r\n"
+"; snappy_movements: Luigi turns and starts walking faster. run_key: he runs with the run key, not after walking a while.\r\n"
+"item_snap = on\r\nfast_doors = on\r\nfast_menus = on\r\nsnappy_movements = on\r\nrun_key = on\r\n"
 "; menu_pause = on | off\r\n"
 ";   on: the game stops while the F1 window is open. off: it goes on.\r\n"
 "menu_pause = on\r\n"
 "\r\n"
 "; frame_rate = 30 .. 960\r\n"
 ";   30: the game as made. 40 .. 960: the game's frame time and pacing follow this rate while game speed stays real time\r\n"
-";   (down to 15 fps if hardware falls behind). Applies at the next start.\r\n"
+";   (down to 15 fps if hardware falls behind). Applies while the game runs.\r\n"
 "frame_rate = 30\r\n"
 "\r\n"
 "; model_lod = game | highest\r\n"
@@ -174,14 +178,14 @@ static const char *const k_default_ini =
 ";   fsr3_quality .. fsr3_ultra_performance: the scene is drawn smaller (1/1.5, 1/1.7, 1/2, 1/3 of the internal resolution\r\n"
 ";   across, never below 900p) and FSR 3.1 upscales it to the internal resolution: faster, a little softer. Above 900p only.\r\n"
 ";   dlaa / dlss_*: NVIDIA DLSS (RTX GPU, Windows or Linux; falls back to FSR 3.1). It needs NVIDIA's DLSS file beside\r\n"
-";   booside(.exe), which is not shipped here: the launcher downloads it from NVIDIA's GitHub once you accept\r\n"
+";   booside(.exe), which is not shipped here: the menu downloads it from NVIDIA's GitHub once you accept\r\n"
 ";   NVIDIA's licence (Settings > Upscaling > Get DLSS), or put your own copy there:\r\n"
 ";   nvngx_dlss.dll on Windows (from a game that has DLSS), libnvidia-ngx-dlss.so.<version> on Linux (NVIDIA's DLSS SDK).\r\n"
 ";   fsr4 / fsr4_*: AMD FSR 4 (Windows, RX 9000+ GPU; falls back to FSR 3.1). It needs amd_fidelityfx_loader_vk.dll and\r\n"
-";   amd_fidelityfx_upscaler_vk.dll beside booside.exe, which are not shipped here: the launcher downloads them\r\n"
+";   amd_fidelityfx_upscaler_vk.dll beside booside.exe, which are not shipped here: the menu downloads them\r\n"
 ";   from AMD's GitHub once you accept AMD's licence (Settings > Upscaling > Get FSR 4), or put your own copies there (FSR SDK 2.4.0 or newer, or a Vulkan game that has FSR 4).\r\n"
 ";   xess / xess_*: Intel XeSS Super Resolution (Windows; best on Intel Arc, slower on other GPUs; falls back to FSR 3.1).\r\n"
-";   It needs libxess.dll beside booside.exe, which is not shipped here: the launcher downloads it from Intel's\r\n"
+";   It needs libxess.dll beside booside.exe, which is not shipped here: the menu downloads it from Intel's\r\n"
 ";   GitHub once you accept Intel's licence (Settings > Upscaling > Get XeSS), or put your own copy there (the XeSS SDK's\r\n"
 ";   bin/libxess.dll, 2.0 or newer, or one from a game that has XeSS).\r\n"
 ";   An AppImage keeps these files in its data folder (the one with build/ in it), not beside the AppImage.\r\n"
@@ -210,7 +214,7 @@ static const char *const k_default_ini =
 "\r\n"
 "; bc7_textures = off | on      (Vulkan, GPUs without ASTC)\r\n"
 ";   on: the game's ASTC textures come ready-made from build/cache/bc7 instead of being decoded on the CPU as they appear:\r\n"
-";   less work for the CPU, and a sharper picture. The launcher makes that folder after a build, about 16 GB: 12 minutes on 4\r\n"
+";   less work for the CPU, and a sharper picture. dump2native textures makes that folder, about 16 GB: 12 minutes on 4\r\n"
 ";   cores, roughly 25 on a Steam Deck. off, or a drive without the room: textures are decoded as they appear. Settings,\r\n"
 ";   Converted textures, Remove sets this to off and gives the space back. A mod's textures are always decoded.\r\n"
 "bc7_textures = on\r\n"
@@ -287,7 +291,7 @@ static void opt_path(char *out) {
     char *s = strrchr(exe, '\\'), *s2 = strrchr(exe, '/');      /* [witchtime] '/' on Linux: build/booside-runtime/../config was not a folder, the file was never read */
     if (s2 > s) s = s2;
     if (s) *s = 0;
-    if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(exe, sizeof exe, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is (in the launcher's process too) */
+    if (getenv("HL_DATA") && getenv("HL_DATA")[0]) snprintf(exe, sizeof exe, "%s/build", getenv("HL_DATA"));      /* the data folder's build/, where the runtime is */
     snprintf(tmp, sizeof tmp, "%s\\..\\config\\graphics.ini", exe);
     if (!_fullpath(out, tmp, MAX_PATH)) snprintf(out, MAX_PATH, "%s", tmp);
 }
@@ -319,8 +323,8 @@ static int ray_tracing_of(const char *v) { return !_stricmp(v, "path_tracing") |
 static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     (void)once; (void)ctx;
     GfxOptions *o = arg ? (GfxOptions *)arg : &g_opt;      /* [witchtime] arg: gfx_option_set reads the file again into a copy */
-    int written = 0, unknown = 0;
     memset(o, 0, sizeof *o);
+    o->item_snap = o->fast_doors = o->fast_menus = o->snappy_moves = o->run_key = 1;
     o->bc7_textures = 1;                       /* #54: a graphics.ini from before the key */
     o->aniso = 16; o->texture_lod_bias = -1.0f;      /* [witchtime] fixed at the sharpest since 2026-11-10: no keys, no menu rows (profile = low and HL_TEXTURE_LOD_BIAS still change them) */
     o->width = 1280; o->height = 720; o->scale = 1.0f; o->shadow_scale = 1.0f; o->volume = 1.0f; o->present = 5;      /* vsync = auto when the key is missing (track V session 14) */
@@ -337,9 +341,8 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
                 fwrite(k_default_ini, 1, (size_t)(dock - k_default_ini), f);
                 fputs("\nconsole_mode = handheld", f);
                 fputs(dock + strlen("\nconsole_mode = docked"), f);
-                printf("graphics options: Steam Deck detected on first run: defaulting console_mode = handheld (720p internal)\n");
             } else fwrite(k_default_ini, 1, strlen(k_default_ini), f);
-            fclose(f); written = 1;
+            fclose(f);
         }
         f = fopen(o->path, "rb");
     }
@@ -357,11 +360,15 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         else if (!_stricmp(key, "vsync")) o->present = !_stricmp(val, "on") ? 1 : !_stricmp(val, "off") ? 2 : !_stricmp(val, "mailbox") ? 3 : !_stricmp(val, "display") ? 4 : !_stricmp(val, "auto") ? 5 : 0;
         else if (!_stricmp(key, "gpu")) { if (_stricmp(val, "auto")) snprintf(o->gpu, sizeof o->gpu, "%s", val); }
         else if (!_stricmp(key, "console_mode")) o->handheld = !_stricmp(val, "handheld");
-        else if (!_stricmp(key, "resolution_scale")) { float v = (float)atof(val); if (v > 0) o->scale = v; }
+        else if (!_stricmp(key, "resolution_scale")) { float v = (float)atof(val); o->scale_native = !_stricmp(val, "native"); if (v > 0) o->scale = v; }
+        else if (!_stricmp(key, "item_snap")) o->item_snap = _stricmp(val, "off") != 0;
+        else if (!_stricmp(key, "fast_doors")) o->fast_doors = _stricmp(val, "off") != 0;
+        else if (!_stricmp(key, "fast_menus")) o->fast_menus = _stricmp(val, "off") != 0;
+        else if (!_stricmp(key, "snappy_movements")) o->snappy_moves = _stricmp(val, "off") != 0;
+        else if (!_stricmp(key, "run_key")) o->run_key = _stricmp(val, "off") != 0;
         else if (!_stricmp(key, "shadow_scale")) { float v = (float)atof(val); if (v >= 1.0f && v <= 4.0f) o->shadow_scale = v; }
         else if (!_stricmp(key, "ray_tracing")) o->ray_tracing = ray_tracing_of(val);      /* [hotelluigi] experimental hardware ray tracing */
-        else if (!_stricmp(key, "anisotropic_filtering") || !_stricmp(key, "texture_lod_bias")) { }      /* [witchtime] keys of older files: not used any more */
-        else if (!_stricmp(key, "menu_pause")) o->menu_runs = !_stricmp(val, "off");
+        else if (!(!_stricmp(key, "anisotropic_filtering") || !_stricmp(key, "texture_lod_bias"))) if (!_stricmp(key, "menu_pause")) o->menu_runs = !_stricmp(val, "off");
         else if (!_stricmp(key, "frame_time_overlay")) o->overlay = !_stricmp(val, "on") || !strcmp(val, "1");
         else if (!_stricmp(key, "profile")) o->profile = !_stricmp(val, "low");
         else if (!_stricmp(key, "shader_wait")) o->shader_skip = !_stricmp(val, "skip");
@@ -382,18 +389,20 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         else if (!_stricmp(key, "hdr_paper_white")) { float v = (float)atof(val); o->hdr_paper_white = v >= 80.0f && v <= 1000.0f ? v : 0.0f; }      /* auto, or a value out of range */
         else if (!_stricmp(key, "hdr_gamma")) o->hdr_srgb = !_stricmp(val, "srgb");
         else if (!_stricmp(key, "hdr_peak")) { float v = (float)atof(val); o->hdr_peak = v >= 80.0f && v <= 10000.0f ? v : 0.0f; }      /* [witchtime] auto, or a value out of range */
-        else if (!_stricmp(key, "cutscene_fps")) { }      /* older files: unused by LM3 */
-        else if (!_stricmp(key, "bc7_textures")) o->bc7_textures = !_stricmp(val, "on");      /* #54 */
+        else if (!(!_stricmp(key, "cutscene_fps"))) if (!_stricmp(key, "bc7_textures")) o->bc7_textures = !_stricmp(val, "on");      /* #54 */
         else if (!_stricmp(key, "hud")) o->hide_hud = !_stricmp(val, "off");      /* [lm3] #118 */
         else if (!_stricmp(key, "hud_area")) o->hud_centre = !strcmp(val, "16:9");      /* [witchtime] */
         else if (!_stricmp(key, "aspect_ratio")) { float a, b; int n = sscanf(val, "%f:%f", &a, &b); o->aspect_ratio = !_stricmp(val, "auto") ? -1.0f : n == 2 && b > 0 ? a / b : n == 1 ? a : 0.0f; }      /* [witchtime] */
         else if (!_stricmp(key, "language")) { if (_stricmp(val, "auto")) snprintf(o->language, sizeof o->language, "%s", val); }      /* [lm3] */
         else if (!_stricmp(key, "audio_output")) o->surround = !_stricmp(val, "surround");      /* [lm3] #132 */
         else if (!_stricmp(key, "volume")) { float v = (float)atof(val) / 100.0f; o->volume = v < 0.0f ? 0.0f : v > 2.0f ? 2.0f : v; }
-        else unknown++;
     }
     if (f) fclose(f);
     if (!o->frame_rate) o->frame_rate = 30;
+    if (o->scale_native) {
+        DEVMODEA screen = {.dmSize = sizeof screen};
+        if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &screen)) o->scale = (float)screen.dmPelsHeight / (o->handheld ? 720.0f : 1080.0f);
+    }
     if (getenv("HL_UPSCALER")) o->upscaler = upscaler_of(getenv("HL_UPSCALER"));      /* [witchtime] issue 118 */
     if (getenv("HL_SHARPNESS")) o->sharpness = sharpness_of(getenv("HL_SHARPNESS"));
     if (getenv("HL_RAY_TRACING")) o->ray_tracing = ray_tracing_of(getenv("HL_RAY_TRACING"));      /* [hotelluigi] env overrides graphics.ini */
@@ -407,7 +416,6 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         if (e) o->texture_lod_bias = (float)atof(e);
         if (o->texture_lod_bias < -3.0f) o->texture_lod_bias = -3.0f;
         if (o->texture_lod_bias > 3.0f) o->texture_lod_bias = 3.0f;
-        if (o->texture_lod_bias != 0.0f) printf("graphics options: texture_lod_bias=%.2f (%s): added to the mip level of every texture sampler that uses mip maps\n", o->texture_lod_bias, e ? "HL_TEXTURE_LOD_BIAS" : "graphics.ini");
     }
     {   /* [witchtime] HL_WINDOW=<w>x<h> wins over width / height (window size in the desktop's units, as the keys) */
         const char *e = getenv("HL_WINDOW"); int w, h;
@@ -419,7 +427,6 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     if (o->aspect_ratio != -1.0f && (!(o->aspect_ratio >= 0.25f && o->aspect_ratio <= 8.0f) || fabsf(o->aspect_ratio - 16.0f / 9.0f) < 0.001f)) o->aspect_ratio = 0.0f;
     if (o->aspect_ratio > 0.0f && !getenv("RECOMPS_ASPECT")) { char n[32]; snprintf(n, sizeof n, "%.6f", o->aspect_ratio); _putenv_s("RECOMPS_ASPECT", n); }
     if (o->hud_centre && !getenv("RECOMPS_HUD_CENTRE")) _putenv_s("RECOMPS_HUD_CENTRE", "1");
-    if (getenv("RECOMPS_ASPECT")) printf("graphics options: aspect_ratio %s (the game's screen width / height; experimental, Witch Time's docs/STATUS.md \"Aspect ratios\")\n", getenv("RECOMPS_ASPECT"));
     /* [Recomps#1] frame_rate other than 30 or 60: pace at frame_rate while game speed stays real time. */
     if (o->frame_rate > 30 && o->frame_rate != 60 && !getenv("RECOMPS_UNCAP")) {
         char n[16]; snprintf(n, sizeof n, "%d", o->frame_rate);
@@ -427,45 +434,30 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         int paced = !(pe && !atoi(pe));
         _putenv_s("RECOMPS_UNCAP", "1");
         if (!getenv("RECOMPS_UNCAP_FPS")) _putenv_s("RECOMPS_UNCAP_FPS", paced ? "0" : n);
-        printf("graphics options: frame_rate=%d: %s %d fps\n", o->frame_rate,
-               paced ? "the game released and its pictures presented on a steady tick of" : "not paced at", o->frame_rate);
     }
     if (o->profile == 1) {       /* the low-end profile wins over the three keys it sets, wherever they stand in the file (values: O1_options.md, session 9) */
         o->scale = GFX_LOW_SCALE; o->shadow_scale = 1.0f; o->aniso = 0; o->texture_lod_bias = 0.0f; o->present = 0;
         if (!getenv("HL_RAY_TRACING")) o->ray_tracing = 0;
         if (!getenv("HL_DEBAND")) o->no_deband = 1;      /* [moonriver] the deband is a full-screen pass more: never timed on an integrated GPU */
     }
-    {   /* which build wrote this log. The runtime's name comes from the release (HL_VERSION, release.yml); the file is the
-         * launcher that last built the game's code here (launcher/src/platform.h BUILT_VERSION): a newer runtime than that
-         * after unpacking an archive over an install means Rebuild was not pressed */
+    {   
 #ifndef HL_VERSION
 #define HL_VERSION "built here from source"
 #endif
         char built[64] = "";
         FILE *bf = fopen("../built_version", "rb");
         if (bf) { built[fread(built, 1, sizeof built - 1, bf)] = 0; fclose(bf); built[strcspn(built, "\r\n")] = 0; }
-        printf("version: runtime %s; the game's code was last built by launcher %s\n", HL_VERSION, built[0] ? built : "(not recorded)");
     }
-    printf("graphics profile: %s\n", o->profile == 1 ? "low (weak or integrated GPU): resolution_scale=" GFX_LOW_SCALE_TEXT ", the game's own texture filtering, vsync=clock, deband=off; these keys of the file are not used"
-                                                     : "custom (every key of graphics.ini as written; 'profile = low' is the set for a weak or integrated GPU)");
-    static const char *const k_win[3] = {"windowed", "borderless", "fullscreen"}, *const k_vs[6] = {"clock", "on", "off", "mailbox", "display", "auto"}, *const k_rt[3] = {"off", "path_tracing", "hybrid"};
-    console_log('I', "Configuration Load", "%s", o->path);
-    console_log('I', "Configuration LogValueChange", "Graphics backend set to: %s", o->renderer ? "OpenGL" : "Vulkan");
-    console_log('I', "Configuration LogValueChange", "Window set to: %s %dx%d", k_win[o->window_mode], o->width, o->height);
-    console_log('I', "Configuration LogValueChange", "Frame rate set to: %d", o->frame_rate);
-    console_log('I', "Configuration LogValueChange", "Vertical sync set to: %s", k_vs[o->present]);
-    console_log('I', "Configuration LogValueChange", "Internal resolution set to: %s, %.2fx", o->handheld ? "720p" : "1080p", o->scale);
-    printf("graphics options: %s (%s): renderer=%s window=%s %dx%d vsync=%s gpu=%s console_mode=%s resolution_scale=%.2f shadow_scale=%.2f ray_tracing=%s anisotropic_filtering=%d frame_time_overlay=%s aspect=%s%s\n", o->path,
-           written ? "written with the defaults" : f ? "read" : "NOT readable, defaults used", o->renderer ? "opengl" : "vulkan", k_win[o->window_mode], o->width, o->height, k_vs[o->present],
-           o->gpu[0] ? o->gpu : "auto", o->handheld ? "handheld" : "docked", o->scale, o->shadow_scale, k_rt[o->ray_tracing], o->aniso, o->overlay ? "on" : "off", o->aspect_stretch ? "stretch" : "keep", unknown ? " (lines with an unknown key were ignored)" : "");
-    {   char pw[16]; static const char *const k_hdr[3] = {"auto", "off", "on"};      /* [Recomps#1] finding 147 */
+    static const char *const k_win[3] = {"windowed", "borderless", "fullscreen"}, *const k_vs[6] = {"clock", "on", "off", "mailbox", "display", "auto"};
+    if (!arg) console_log('I', "Configuration Load", "%s", o->path);
+    if (!arg) console_log('I', "Configuration LogValueChange", "Graphics API: %s", o->renderer ? "OpenGL" : "Vulkan");
+    if (!arg) console_log('I', "Configuration LogValueChange", "Window Resolution: %s %dx%d", k_win[o->window_mode], o->width, o->height);
+    if (!arg) console_log('I', "Configuration LogValueChange", "FPS: %d", o->frame_rate);
+    if (!arg) console_log('I', "Configuration LogValueChange", "V-Sync: %s", k_vs[o->present]);
+    if (!arg) console_log('I', "Configuration LogValueChange", "Internal Resolution: %s @ %.2fx", o->handheld ? "720p" : "1080p", o->scale);
+    {   char pw[16];
         if (o->hdr_paper_white > 0) snprintf(pw, sizeof pw, "%.0f", o->hdr_paper_white); else snprintf(pw, sizeof pw, "auto");
-        printf("graphics options: hdr=%s hdr_format=%s hdr_paper_white=%s hdr_gamma=%s hdr_peak=%.0f (0 = auto)\n", k_hdr[o->hdr], o->hdr_scrgb ? "scrgb" : "hdr10", pw, o->hdr_srgb ? "srgb" : "2.2", o->hdr_peak); }
-    printf("graphics options: upscaler=%s sharpness=%.0f frame_generation=%s\n",      /* [moonriver] issue 42: a log without them could not say what was set */
-           k_upscaler[o->upscaler], o->sharpness, o->frame_gen == 1 ? "fsr" : o->frame_gen == 2 ? "dlss" : o->frame_gen ? "test" : "off");
-    if (o->scale != 1.0f && o->renderer) printf("graphics options: resolution_scale=%.2f is ignored by the OpenGL renderer (Vulkan only)\n", o->scale);
-    if (o->scale != 1.0f && (o->scale < 0.25f || o->scale > 3.0f)) printf("graphics options: resolution_scale=%.2f is outside 0.25 .. 3.0: the nearest of the two is used\n", o->scale);      /* PR #8 (stephenjayakar): above 1.0 allowed (nvn_vk_draw.c RS_MAX = 2.0) */
-    fflush(stdout);
+        }
     return TRUE;
 }
 const GfxOptions *gfx_options(void) {
@@ -478,18 +470,19 @@ const GfxOptions *gfx_options(void) {
  * were not shown for two refreshes, against 1 % at 60). Now display.c paces at frame_rate as it does at 60: the game is
  * released on a tick (the display's vblank when the refresh is k x frame_rate, else our own clock) and its picture is
  * held for the next tick. HL_PACE_120=0: the lifted limiter and pictures as soon as ready, as before. */
+static int g_rate = -1;
+void gfx_pace_rate_changed(void) { g_rate = -1; }
 int gfx_pace_rate(void) {
-    static int r = -1;
-    if (r < 0) {
+    if (g_rate < 0) {
         const GfxOptions *o = gfx_options();
         const char *pr = getenv("HL_PACE_RATE");
-        if (pr && atoi(pr) >= 15 && atoi(pr) <= 960) r = atoi(pr);
+        if (pr && atoi(pr) >= 15 && atoi(pr) <= 960) g_rate = atoi(pr);
         else {
             const char *e = getenv("HL_PACE_120"), *u = getenv("RECOMPS_UNCAP_FPS");
-            r = o->frame_rate > 30 && o->frame_rate != 60 && !(e && !atoi(e)) && (!u || !atoi(u)) ? o->frame_rate : 60;
+            g_rate = o->frame_rate > 30 && o->frame_rate != 60 && !(e && !atoi(e)) && (!u || !atoi(u)) ? o->frame_rate : 60;
         }
     }
-    return r;
+    return g_rate;
 }
 
 /* [witchtime] The PC settings menu (pcmenu.c) changes graphics.ini while the game runs. gfx_ini_get reads one key as the reader
@@ -542,9 +535,8 @@ static char *ini_read_all(const char *path, size_t *len) {
 void gfx_aspect_window(int w, int h) {
     if (gfx_options()->aspect_ratio != -1.0f || getenv("RECOMPS_ASPECT") || w <= 0 || h <= 0) return;
     float a = (float)w / (float)h;
-    if (a < 0.25f || a > 8.0f || fabsf(a / (16.0f / 9.0f) - 1.0f) < 0.01f) { printf("graphics options: aspect_ratio auto: the screen is %dx%d, the game's 16:9\n", w, h); return; }
+    if (a < 0.25f || a > 8.0f || fabsf(a / (16.0f / 9.0f) - 1.0f) < 0.01f) { return; }
     char n[32]; snprintf(n, sizeof n, "%.6f", a); _putenv_s("RECOMPS_ASPECT", n);
-    printf("graphics options: aspect_ratio auto: the screen is %dx%d, the game's screen %s (width / height)\n", w, h, n);
 }
 /* [lm3] the windowed game's client size, in the desktop's units: graphics.ini's height and, with an aspect_ratio set
  * (after gfx_aspect_window), the width of that shape: a 16:9 window showed the 21:9 picture between black bars. Made
@@ -571,7 +563,7 @@ static int ini_write(const char *path, const char *s, size_t n) {
     size_t w = fwrite(s, 1, n, f);
     return !fclose(f) && w == n;
 }
-/* [witchtime] An update leaves config/ alone (launcher/src/update.cpp), and it is the old launcher that installs it, so the new
+/* [witchtime] An update leaves config/ alone (menu/update.cpp), and the old version is the one that installs it, so the new
  * version's text arrives here: when a comment or a key of the defaults is missing from the file, the file becomes the defaults
  * with the player's values (filling in a key changes nothing: the reader's default for a missing key is the same), then the
  * keys the defaults do not have. Its line endings stay; the old file goes to <file>.bak first. A file that has every line is
@@ -591,7 +583,6 @@ int gfx_ini_refresh(const char *path) {
             if (ini_find(b, len, key, &fs, &fe)) { v = b + fs; vn = fe - fs; }
             else if (!_stricmp(key, "console_mode") && is_steam_deck()) {
                 v = "handheld"; vn = 8; stale = 1;
-                printf("graphics options: Steam Deck detected: defaulting console_mode = handheld (720p internal)\n");
             } else { v = t + vs; vn = ve - vs; stale = 1; }
             tn = vs;
         } else if (tn) {
@@ -614,8 +605,6 @@ int gfx_ini_refresh(const char *path) {
         snprintf(bak, sizeof bak, "%s.bak", path);
         ok = ini_write(bak, b, len) && ini_write(tmp, out, n) && MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING);
         if (!ok) DeleteFileA(tmp);
-        printf(ok ? "graphics options: %s has this version's comments and keys now, your values kept (the old file: %s)\n"
-                  : "graphics options: %s NOT brought up to this version (%s)\n", path, bak);
     }
     free(out);
     free(b);
@@ -639,11 +628,13 @@ int gfx_option_set(const char *key, const char *val) {
     }
     if (!done) fprintf(f, "%s%s = %s%s", len && b[len - 1] != '\n' ? (crlf ? "\r\n" : "\n") : "", key, val, crlf ? "\r\n" : "\n");
     free(b);
-    if (fclose(f) || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) { DeleteFileA(tmp); printf("graphics options: %s = %s NOT written to %s\n", key, val, path); return 0; }
+    if (fclose(f) || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) { DeleteFileA(tmp); return 0; }
     if (!_stricmp(key, "model_lod")) _putenv_s("HL_MODEL_LOD", val);
     GfxOptions t;
     opt_load(NULL, &t, NULL);
     /* the keys that apply while the game runs (each is acted on by pcmenu.c); a key added later that applies live: one line here */
+    g_opt.item_snap = t.item_snap; g_opt.fast_doors = t.fast_doors; g_opt.fast_menus = t.fast_menus; g_opt.snappy_moves = t.snappy_moves; g_opt.run_key = t.run_key;
+    g_opt.scale_native = t.scale_native; g_opt.frame_rate = t.frame_rate;
     g_opt.window_mode = t.window_mode; g_opt.width = t.width; g_opt.height = t.height;
     g_opt.present = t.present; g_opt.aniso = t.aniso; g_opt.aspect_stretch = t.aspect_stretch; g_opt.volume = t.volume;
     g_opt.texture_lod_bias = t.texture_lod_bias; g_opt.scale = t.scale; g_opt.shadow_scale = t.shadow_scale; g_opt.hud_centre = t.hud_centre; g_opt.hide_hud = t.hide_hud;
@@ -651,7 +642,5 @@ int gfx_option_set(const char *key, const char *val) {
     g_opt.sharpness = t.sharpness; g_opt.frame_gen = t.frame_gen; g_opt.frame_gen_on = t.frame_gen_on;
     g_opt.frame_gen_kind = t.frame_gen_kind; g_opt.frame_gen_no_hud = t.frame_gen_no_hud;
     g_opt.hdr = t.hdr; g_opt.hdr_scrgb = t.hdr_scrgb; g_opt.hdr_paper_white = t.hdr_paper_white; g_opt.hdr_peak = t.hdr_peak; g_opt.hdr_srgb = t.hdr_srgb; g_opt.overlay = t.overlay; g_opt.menu_runs = t.menu_runs;      /* [witchtime] nvn_vk_draw.c reads them at every present */
-    printf("graphics options: %s = %s written to %s\n", key, val, path);
-    fflush(stdout);
     return 1;
 }

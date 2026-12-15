@@ -13,10 +13,9 @@ namespace hl::nx {
 
 using Say = std::function<void(const std::string&)>;
 
-// a readable range of bytes (the package file, a decrypted section, the update's RomFS as the game sees it)
 struct Storage {
     virtual ~Storage() = default;
-    virtual void read(uint64_t off, uint8_t* buf, size_t n) const = 0; // throws Error
+    virtual void read(uint64_t off, uint8_t* buf, size_t n) const = 0;
 };
 
 struct Ent { std::string name; uint64_t off, size; };
@@ -27,8 +26,8 @@ void xts_decrypt(const uint8_t* key32, uint8_t* data, size_t n, size_t sector_si
 
 // `game` (.xci or .nsp, standalone or merged with its update) and optional `update` (.nsp) to out/exefs and out/romfs,
 // as an extracted dump has them. say: a line for the log now and then (the RomFS is about 7.5 GB).
-// title_keys: the player's title.keys (--title-keys); without it, a title.keys beside prod.keys or the packages is read.
+// title_keys: the player's title.keys (--title-keys). Without it, a title.keys beside prod.keys or the packages is read.
 void unpack(const fs::path& game, const std::optional<fs::path>& update, const fs::path& keys_file, const std::optional<fs::path>& title_keys,
             const fs::path& out, const Say& say);
 
-} // namespace hl::nx
+}

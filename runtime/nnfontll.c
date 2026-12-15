@@ -278,8 +278,6 @@ static FontData *font_data(const uint8_t *data, uint32_t index) {
         if (!strncmp(g_fontdata[i].name, f->name, (size_t)n) && (g_fontdata[i].name[n] == 0 || g_fontdata[i].name[n] == '~'))
             snprintf(f->name + n, sizeof f->name - (size_t)n, "~%d", ++dup);
     g_fontdata_count++;
-    printf("nn::fontll: font \"%s\": %u bytes, %s, %d units per em, %d glyphs, cmap format %d%s%s\n", f->name, size, f->cff ? "CFF outlines" : "TrueType outlines",
-           f->upem, f->glyphs, f->sub ? f->sub_format : -1, f->kern ? ", kern table" : "", f->gpos ? ", GPOS table" : "");
     const char *dump = getenv("HL_FONTDUMP");
     if (dump) {
         char path[MAX_PATH];
@@ -310,7 +308,7 @@ static int gdi_prepare(FontData *f) {             /* callers hold g_lock */
     if (f->gdi) return f->gdi > 0;
     DWORD installed = 0;
     f->gdi = -1;
-    if (!f->face[0] || !AddFontMemResourceEx(f->data, f->size, NULL, &installed)) { printf("nn::fontll: font \"%s\" REJECTED BY GDI: its glyphs will be blank\n", f->name); return 0; }
+    if (!f->face[0] || !AddFontMemResourceEx(f->data, f->size, NULL, &installed)) { return 0; }
     f->hfont = CreateFontW(-f->upem, 0, 0, 0, FW_DONTCARE, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, f->face);
     if (!f->hfont) return 0;
     SelectObject(g_dc, f->hfont);
@@ -319,7 +317,7 @@ static int gdi_prepare(FontData *f) {             /* callers hold g_lock */
     GetTextFaceW(g_dc, LF_FACESIZE, got);
     DWORD n = GetFontData(g_dc, 0x64616568 /* "head" */, 0, head, sizeof head);
     int same = n == sizeof head && !memcmp(head, f->head, sizeof head) && !lstrcmpiW(got, f->face);
-    if (!same) { printf("nn::fontll: font \"%s\": GDI selected another font (\"%ls\"): its glyphs will be blank\n", f->name, got); return 0; }
+    if (!same) { return 0; }
     f->gdi = 1;
     return 1;
 }
@@ -653,12 +651,12 @@ static void fe_LoadFont(Ctx *c) {
     EnterCriticalSection(&g_lock);
     FontData *fd = font_data(data, (uint32_t)A3);
     LeaveCriticalSection(&g_lock);
-    if (!fd) { printf("nn::fontll: LoadFont: not a usable font file at %p\n", (void *)data); e->error = ERR_FONT_NOT_FOUND; RET(e->error); return; }
+    if (!fd) { e->error = ERR_FONT_NOT_FOUND; RET(e->error); return; }
     Font *f = &e->fonts[e->count];
     f->fd = fd;
     snprintf(f->name, sizeof f->name, "%s", fd->name);
     if (room > 0 && room < sizeof f->name) f->name[room - 1] = 0;
-    if (flog(L_LOAD)) printf("fontll: LoadFont engine %llx data %p face %u -> \"%s\"\n", (unsigned long long)A0, (void *)data, (unsigned)A3, f->name);
+    if (flog(L_LOAD)) {}
     e->count++;
     if (out) { if (room == 0 || room > sizeof f->name) room = sizeof f->name; memcpy(out, f->name, room - 1); out[room - 1] = 0; }
     e->error = 0;
@@ -670,7 +668,7 @@ static void fe_SetFont(Ctx *c) {
     Engine *e = engine(A0);
     int found = -1;
     for (int i = 0; i < e->count; i++) if (!strcmp(e->fonts[i].name, name)) { found = i; break; }
-    if (flog(L_SETFONT)) printf("fontll: SetFont engine %llx \"%s\" -> %d\n", (unsigned long long)A0, name, found);
+    if (flog(L_SETFONT)) {}
     if (found < 0) { e->error = ERR_FONT_NOT_FOUND; RET(e->error); return; }
     e->current = found;
     e->error = 0;
@@ -679,7 +677,7 @@ static void fe_SetFont(Ctx *c) {
 
 static void fe_SetScale(Ctx *c) {
     Engine *e = engine(A0);
-    if (flog(L_SCALE)) printf("fontll: SetScale engine %llx %x %x %x %x\n", (unsigned long long)A0, (unsigned)A1, (unsigned)A2, (unsigned)A3, (unsigned)A4);
+    if (flog(L_SCALE)) {}
     e->scale[0] = (int32_t)A1;
     e->scale[1] = (int32_t)A2;
     e->scale[2] = (int32_t)A3;
@@ -692,7 +690,7 @@ static void fe_SetScale(Ctx *c) {
 static void fe_SetOutlineWidth(Ctx *c) {
     Engine *e = engine(A0);
     unsigned n = (unsigned)A1 & 0xffff;
-    if (flog(L_OUTLINE)) printf("fontll: SetOutlineWidth engine %llx %u\n", (unsigned long long)A0, n);
+    if (flog(L_OUTLINE)) {}
     if (n < 1 || n > 10) { e->error = ERR_BAD_OUTLINE_WIDTH; RET(e->error); return; }
     e->outline = (int)n;
     e->error = 0;
@@ -702,7 +700,7 @@ static void fe_SetOutlineWidth(Ctx *c) {
 static void fe_SetFlags(Ctx *c) {                 /* Flags: 0 no effect, 1 outlined unfilled, 2 outlined filled */
     Engine *e = engine(A0);
     unsigned v = (unsigned)A1;
-    if (flog(L_FLAGS)) printf("fontll: SetFlags engine %llx %u\n", (unsigned long long)A0, v);
+    if (flog(L_FLAGS)) {}
     e->error = 0;
     if (v == 0) e->flags = 0;
     else if (v == 1) e->flags = FLAG_OUTLINED_UNFILLED;
@@ -718,8 +716,6 @@ static void fe_GetFontMetrics(Ctx *c) {
     if (flog(L_METRICS)) {
         int16_t v[6];
         memcpy(v, m + 4, 4); memcpy(v + 2, m + 0x18, 8);
-        printf("fontll: GetFontMetrics engine %llx font %d \"%s\" -> error %#x, unitsPerEm %u win %d %d bbox %d %d %d %d\n", (unsigned long long)A0, e->current,
-               e->current >= 0 ? e->fonts[e->current].name : "", e->error, current(e) ? (unsigned)current(e)->upem : 0, v[0], v[1], v[2], v[3], v[4], v[5]);
     }
     RET(e->error);
 }
@@ -729,7 +725,7 @@ static void fe_CheckGlyphExist(Ctx *c) {
     FontData *f = current(e);
     int yes = f && (map_char(f, (uint32_t)A1) & 0xffff) != 0;
     e->error = f ? 0 : ERR_NO_FONT;
-    if (flog(L_CHECK)) printf("fontll: CheckGlyphExist engine %llx font %d code %x -> %d\n", (unsigned long long)A0, e->current, (unsigned)A1, yes);
+    if (flog(L_CHECK)) {}
     RET(yes);
 }
 
@@ -742,8 +738,6 @@ static void fe_AcquireGlyphmap(Ctx *c) {
     if (map && flog(L_GLYPH)) {
         int16_t v[4];
         memcpy(v, map + 0xc, 4); memcpy(v + 2, map + 0x1c, 4);
-        printf("fontll: AcquireGlyphmap engine %llx font %d size %d code %x flags %x outline %d -> %dx%d lo_x %d hi_y %d\n", (unsigned long long)A0, e->current,
-               e->scale[0] >> 16, (unsigned)A1, e->flags, e->outline, v[2], v[3], v[0], v[1]);
     }
     RET((uint64_t)(uintptr_t)map);
 }
@@ -772,7 +766,7 @@ void register_fontll_imports(void) {
 /* ---------------------------------------------------------------- offline test: clang -DFONTLL_TEST nnfontll.c -lgdi32
  * fonttest <font file> <pixels> <text or U+hex ...> [outline n]: metrics, advances, glyph maps as text, kerning. */
 int main(int argc, char **argv) {
-    if (argc < 4) { printf("usage: fonttest <font> <pixels> <text|U+xxxx> [outline width] [pgm prefix]\n"); return 1; }
+    if (argc < 4) { return 1; }
     InitializeCriticalSection(&g_lock);
     g_dc = CreateCompatibleDC(NULL);
     FILE *in = fopen(argv[1], "rb");
@@ -785,7 +779,7 @@ int main(int argc, char **argv) {
     fclose(in);
     static Engine e;
     e.fonts[0].fd = font_data(data, 0);
-    if (!e.fonts[0].fd) { printf("not a font\n"); return 1; }
+    if (!e.fonts[0].fd) { return 1; }
     FontData *f = e.fonts[0].fd;
     e.count = 1;
     e.current = 0;
@@ -795,8 +789,6 @@ int main(int argc, char **argv) {
     fill_metrics(&e, m);
     int16_t v[16];
     memcpy(v, m, 32);
-    printf("metrics: upem %u macStyle %x win %d %d typo %d %d %d hhea %d %d %d bbox %d %d %d %d family \"%s\" name \"%s\"\n", (uint16_t)v[0], (uint16_t)v[1], v[2], v[3], v[4], v[5],
-           v[7], v[8], v[9], v[10], v[12], v[13], v[14], v[15], (char *)m + 0xcc, (char *)m + 0xfe);
     uint32_t codes[256];
     int n = 0;
     if (!strncmp(argv[3], "U+", 2)) codes[n++] = (uint32_t)strtoul(argv[3] + 2, NULL, 16);
@@ -811,15 +803,11 @@ int main(int argc, char **argv) {
         WCHAR ch = (WCHAR)codes[i];
         WORD gi = 0xffff;
         GetGlyphIndicesW(g_dc, &ch, 1, &gi, GGI_MARK_NONEXISTING_GLYPHS);
-        printf("U+%04X glyph %u (GDI says %u)  hmtx advance %d units (GDI at em size: %d) = %.4f px -> i_dx %d", codes[i], glyph, gi, advance_units(f, glyph), gm.gmCellIncX,
-               advance_fixed(&e, f, glyph) / 65536.0, (advance_fixed(&e, f, glyph) + 0x8000) >> 16);
-        printf("\n");
         for (int pass = 0; pass < (e.outline ? 3 : 1); pass++) {
             e.flags = pass == 1 ? FLAG_OUTLINED_FILLED : pass == 2 ? FLAG_OUTLINED_UNFILLED : 0;
             uint8_t *map = make_glyphmap(&e, codes[i], 8);
             int16_t g[4];
             memcpy(g, map + 0xc, 4); memcpy(g + 2, map + 0x1c, 4);
-            printf("  %s: %dx%d lo_x %d hi_y %d\n", pass == 1 ? "outlined filled" : pass == 2 ? "outlined unfilled" : "plain", g[2], g[3], g[0], g[1]);
             if (argc > 5) {
                 char path[260];
                 snprintf(path, sizeof path, "%s_%04x_%d.pgm", argv[5], codes[i], pass);
@@ -828,7 +816,7 @@ int main(int argc, char **argv) {
                 fwrite(map + GLYPH_HEADER, 1, g[2] && g[3] ? (size_t)(g[2] * g[3]) : 1, out);
                 fclose(out);
             } else if (g[2] <= 100)
-                for (int y = 0; y < g[3]; y++) { printf("    "); for (int x = 0; x < g[2]; x++) putchar(" .:-=+*#%@"[map[GLYPH_HEADER + y * g[2] + x] * 9 / 255]); putchar('\n'); }
+                for (int y = 0; y < g[3]; y++) { for (int x = 0; x < g[2]; x++) putchar(" .:-=+*#%@"[map[GLYPH_HEADER + y * g[2] + x] * 9 / 255]); putchar('\n'); }
             free(map);
         }
     }

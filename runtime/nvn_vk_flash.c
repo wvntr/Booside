@@ -108,7 +108,6 @@ static void fl_capture(VTex *vt, const int *s4, LONG64 frame, int layout_before)
         VKC(vkBindImageMemory(V.device, g_fl.img, g_fl.imem.mem, g_fl.imem.off));
         for (int i = 0; i < FL_RING; i++) { g_fl.buf[i] = vbuf_new(FL_W * FL_H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &g_fl.bmem[i]); if (g_fl.bmem[i].map) memset(g_fl.bmem[i].map, 0, FL_W * FL_H * 4); }
         g_fl.made = 1;
-        printf("nvn_vk_flash: detector on: a 16x9 copy of every presented frame is read 8 frames later; a white flash of 1-3 frames is reported here and in <exe>_flash.txt (HL_VK_FLASHLOG=0 off, 2 = also jumps that stay)\n");
     }
     int k = g_fl.n % FL_RING;
     if (g_fl.ring[k].valid && g_fl.bmem[k].map) fl_analyse(&g_fl.ring[k], (const uint8_t *)g_fl.bmem[k].map);
@@ -148,7 +147,6 @@ static void fl_capture(VTex *vt, const int *s4, LONG64 frame, int layout_before)
 }
 static void fl_shutdown(void) {
     if (!g_fl.made) return;
-    printf("nvn_vk_flash: %lld presented frames looked at, %lld WHITE FLASHES (1-3 frames near white and back), %lld jumps that stayed (counted only with HL_VK_FLASHLOG=2)\n", (long long)g_fl.n, (long long)g_fl.flashes, (long long)g_fl.jumps);
     for (int i = 0; i < FL_RING; i++) { vkDestroyBuffer(V.device, g_fl.buf[i], NULL); vmem_free(g_fl.bmem[i]); }
     vkDestroyImage(V.device, g_fl.img, NULL); vmem_free(g_fl.imem);
     g_fl.made = 0;

@@ -15,7 +15,6 @@ namespace hl {
 using Bytes = std::vector<uint8_t>;
 namespace fs = std::filesystem;
 
-// every failure of a step: main prints "dump2native: <what>" and exits 1
 struct Error : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
@@ -23,7 +22,7 @@ struct Error : std::runtime_error {
 template <class T> T le_at(const Bytes& b, size_t o) {
     if (o > b.size() || sizeof(T) > b.size() - o) throw std::out_of_range("read past the end of the data");
     T v;
-    std::memcpy(&v, b.data() + o, sizeof v); // little-endian hosts only (x86-64, AArch64)
+    std::memcpy(&v, b.data() + o, sizeof v);
     return v;
 }
 inline uint16_t u16_at(const Bytes& b, size_t o) { return le_at<uint16_t>(b, o); }
@@ -41,12 +40,11 @@ inline int64_t sext(int64_t v, uint32_t n) { return (v & (int64_t(1) << (n - 1))
 
 std::string hx(int64_t v);       // Python's "%x" of an int
 std::string py_repr(double v);   // Python's repr() of a float
-size_t default_jobs();           // half the logical CPUs, 1..24
+size_t default_jobs();
 std::string hex(const uint8_t* p, size_t n);
 inline std::string hex(const Bytes& b) { return hex(b.data(), b.size()); }
 std::string fmt_secs(double secs);  // "1m05s" or "4.2s"
 
-// SHA-256 (FIPS 180-4), streaming
 struct Sha256 {
     uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     uint8_t buf[64];
@@ -100,19 +98,17 @@ struct Sha256 {
 };
 
 Bytes sha256(const uint8_t* p, size_t n);
-std::string sha256_file(const fs::path& path); // throws Error when the file cannot be read
+std::string sha256_file(const fs::path& path);
 
-// paths as UTF-8 text, whatever the system's narrow code page (std::filesystem::path::string() is lossy on Windows)
 std::string path_utf8(const fs::path& p);
 fs::path utf8_path(const std::string& s);
 
-Bytes read_file(const fs::path& p);            // throws Error
+Bytes read_file(const fs::path& p);
 void write_file(const fs::path& p, const Bytes& b);
-bool write_if_changed(const fs::path& p, const Bytes& content); // keeps file times when nothing changed
+bool write_if_changed(const fs::path& p, const Bytes& content);
 
-} // namespace hl
+}
 
 namespace hl {
-// n jobs on up to `threads` threads (0: all CPUs); the first exception stops the rest and is thrown here
 void parallel_for(size_t n, size_t threads, const std::function<void(size_t)>& job);
-} // namespace hl
+}

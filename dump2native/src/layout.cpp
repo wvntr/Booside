@@ -29,4 +29,4 @@ fs::path targets(const fs::path& repo) { return folders(repo, program()).targets
 fs::path build(const fs::path& repo) { return folders(repo, program()).build; }
 fs::path gen(const fs::path& repo) { return folders(repo, program()).gen; }
 
-} // namespace hl::layout
+}
